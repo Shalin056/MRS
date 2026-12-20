@@ -11,7 +11,7 @@ The recommendation service behind the gateway exposes the same paths without the
 - Movies are identified by their **TMDB id** (e.g. `155` = *The Dark Knight*).
 - Lists are paged: `page` (1-based, max 100) and `page_size` (1–50, default 10).
   Responses include `pagination: { page, page_size, total, has_next }`.
-- Movies in lists carry `poster_url` (TMDB image URL, or `null` when unavailable).
+- Movies in lists carry `poster_url` (a TMDB image URL built from the stored poster path, or `null` if the movie has none). No API key is involved; the browser loads the image straight from TMDB.
 - Errors always look like this:
 
   ```json
@@ -31,12 +31,22 @@ Every response has an `x-request-id` header; quote it when reporting a problem.
 
 ### `GET /health` (gateway root, not under `/api/v1`)
 
-`200` with the status of both services and whether posters are enabled, or `503` with
-`status: "degraded"` if the recommendation service is down.
+`200` with the status of both services and the size of each model, or `503` with
+`status: "degraded"` if the recommendation service is down. Never cached or rate limited.
+
+```json
+{ "status": "ok", "gateway": "ok",
+  "ml_service": { "status": "ok", "version": "2.1.0",
+    "models": { "content": { "movies": 10287 }, "collaborative": { "movies": 7658, "users": 10773 }, "popular": { "movies": 10287 } } } }
+```
 
 ### `GET /movies/search?q=dark knight&limit=8`
 
-Partial, case- and accent-insensitive title search, best match first.
+Partial, case-, accent- and punctuation-insensitive search over the title and the
+original-language title (any script: `千と千尋` finds *Spirited Away*). Best match first:
+exact title, then starts-with, then word-starts-with, then contains; ties by vote count.
+`q` is 1-100 characters, `limit` 1-25 (default 8). A query with no letters or digits
+returns no results.
 
 ```json
 {
@@ -48,14 +58,15 @@ Partial, case- and accent-insensitive title search, best match first.
 }
 ```
 
-With no match, `results` is empty and `suggestions` holds close titles ("did you mean").
+With no match, `results` is empty and `suggestions` holds up to 5 close titles ("did you mean").
 
 ### `GET /movies/{tmdb_id}`
 
 Full details: everything in a list item plus `overview`, `tagline`, `runtime`,
 `original_language`, `cast[{name, character}]`, `directors`, `writers`,
 `production_companies`, `keywords`, `vote_count`, `rating_mean` / `rating_count`
-(MovieLens), and `backdrop_url`.
+(MovieLens; `null` for films newer than its October 2023 cut-off), and `backdrop_url`
+(or `null`).
 
 ### `GET /recommendations/{strategy}/{tmdb_id}?page=1&page_size=10`
 
@@ -79,11 +90,21 @@ Full details: everything in a list item plus `overview`, `tagline`, `runtime`,
 Recommendations for someone who loves all of the given movies (1-10 TMDB ids,
 comma-separated). Used by the website's *Picks for you* tab. The response has
 `"strategy": "favourites"` and a `sources` list instead of `source`; the chosen
-movies never appear in the results. Unknown ids give `404 MOVIE_NOT_FOUND`.
+movies never appear in the results. Ids that aren't in the catalog (for example a
+favourite dropped by a data refresh) are skipped and listed in `ignored_ids`; only if
+*none* is known does it return `404 MOVIE_NOT_FOUND`. Order and duplicates don't
+change the answer. If none of the movies has enough ratings, `"fallback": "content"`.
+
+```json
+{ "strategy": "favourites", "sources": [{ "tmdb_id": 862, "title": "Toy Story", "...": "..." }],
+  "ignored_ids": [2147483000], "fallback": null, "results": ["..."], "pagination": { "...": "..." } }
+```
 
 ### `GET /recommendations/popular?genre=Animation&page=1`
 
-Top movies by weighted MovieLens rating; `genre` is optional (see `/genres`).
+Top movies by weighted TMDB vote average (`v/(v+m)·R + m/(v+m)·C`, m = 1,000), so
+recent films rank too. `genre` is optional, any case, and must be one of `/genres`
+(otherwise `400 UNKNOWN_GENRE`).
 
 ### `GET /genres`
 

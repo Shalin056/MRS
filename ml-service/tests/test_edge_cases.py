@@ -294,3 +294,22 @@ def test_E6_missing_model_files_explain_how_to_rebuild(tmp_path, monkeypatch):
 
     with pytest.raises(RuntimeError, match="pipeline.build_all"):
         RecommendationEngine.from_artifacts(Settings.from_env())
+
+
+def test_R12_no_movie_shows_up_in_almost_every_list(engine):
+    """'Hubs': with raw word counts, films full of everyday words ("life",
+    "love") appeared in 7.5% of all top-10 lists. TF-IDF must keep any one
+    film under 3% of 600 random lists (it is under 1% today)."""
+    import collections
+
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    rows = rng.choice(len(engine.catalog), size=600, replace=False)
+    counts = collections.Counter()
+    for row in rows:
+        scores = engine.content.similarities(int(row)).astype(np.float64)
+        scores[row] = -np.inf
+        counts.update(np.argpartition(-scores, 10)[:10].tolist())
+    worst_row, worst = counts.most_common(1)[0]
+    assert worst / len(rows) < 0.03, (engine.catalog.frame.iloc[worst_row]["title"], worst)

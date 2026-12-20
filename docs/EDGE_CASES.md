@@ -12,7 +12,7 @@ Where the tests live:
 | Part | Test file | Tests |
 |---|---|---|
 | Data pipeline | `ml-service/tests/test_pipeline.py` | 17 |
-| Recommendation service | `ml-service/tests/test_edge_cases.py`, `test_api.py`, `test_catalog.py` | 87 |
+| Recommendation service | `ml-service/tests/test_edge_cases.py`, `test_api.py`, `test_catalog.py` | 88 |
 | API gateway | `api-gateway/tests/edge.test.js`, `app.test.js` | 58 |
 | Website | `client/src/test/edge.test.jsx`, `App.test.jsx` | 26 |
 
@@ -50,7 +50,7 @@ Run them all with `npm test` from the repo root.
 | D24 | Films newer than the ratings data (after Oct 2023) | Still ranked in "Top rated" (uses TMDB votes); no "fans gave it" line | ✅ |
 | D25 | People with few ratings, movies with few raters | Left out of the "Fans also liked" model (thresholds 500 and 50) | ✅ |
 | D26 | Half-star ratings (3.5 ★) | Stored exactly (as 7 half-stars) | ✅ |
-| D27 | Films full of everyday words ("life", "love", "family") matching everything | TF-IDF weighting: the worst such film went from 7.5% of all top-10 lists to under 1% | ✅ |
+| D27 | Films full of everyday words ("life", "love", "family") matching everything | TF-IDF weighting: the worst such film went from 7.5% of all top-10 lists to under 1% (test R12 fails above 3%) | ✅ |
 
 ## 2. Recommendation service (Python)
 
@@ -94,6 +94,7 @@ Run them all with `npm test` from the repo root.
 | R9 | Many movies with equal scores | They share a rank, so they can't tip the blend | ✅ |
 | R10 | Raw scores on different scales (fans' scores ~4x story scores) | Blended as percentile ranks, so both count equally | ✅ |
 | R11 | Sequels with near-identical descriptions | Can't take over the whole list (at most 4 of the top 10 Batman films for The Dark Knight) | ✅ |
+| R12 | One film showing up in almost every list (a "hub") | No film may appear in more than 3% of 600 random top-10 lists | ✅ |
 
 ### Favourites ("Picks for you")
 
