@@ -42,7 +42,7 @@ appears.
   - [26. Refreshing the data](#26-refreshing-the-data)
   - [27. Troubleshooting](#27-troubleshooting)
 - [Part 8 — Quality](#part-8--quality)
-  - [28. Testing](#28-testing)
+  - [28. Testing and measuring quality](#28-testing-and-measuring-quality)
   - [29. Speed and size](#29-speed-and-size)
   - [30. Known limitations and ideas for the future](#30-known-limitations-and-ideas-for-the-future)
 - [Part 9 — History and credits](#part-9--history-and-credits)
@@ -339,6 +339,7 @@ downloading any dataset:
 | `ratings_matrix.npz` | 7,658 × 10,773 ratings in half-stars | 16.5 MB |
 | `popularity.parquet` | "Top rated" score and MovieLens averages for every movie | 0.25 MB |
 | `manifest.json` | How and when each file was built: sources, settings, counts | 1 KB |
+| `evaluation.json` | The latest accuracy-test results (§28). Not loaded by the service. | 2 KB |
 
 **Formats.** Parquet (a compact table format) and NumPy `.npz` (compressed
 arrays). We deliberately avoid Python "pickle" files: they break between
@@ -427,7 +428,8 @@ exactly equal scores share the same rank. Then:
 > Best picks score = 0.5 × story rank + 0.5 × fans rank
 
 The 0.5 is a setting (`HYBRID_CONTENT_WEIGHT`). A movie near the top of
-*both* lists wins.
+*both* lists wins. The accuracy test in §28 shows the trade-off this makes:
+more story & cast means more variety but fewer hits.
 
 **If the movie has no ratings** (e.g. a 2025 film), Best picks uses story &
 cast alone and the site shows: *"Not many people have rated this movie yet,
@@ -570,6 +572,7 @@ MRS/
 │   │   ├── build_content.py      Step 1: clean, catalog, TF-IDF
 │   │   ├── build_collaborative.py Step 2: ratings matrix, Top rated
 │   │   ├── build_all.py          Steps 1 + 2
+│   │   ├── evaluate.py           The accuracy test (§28)
 │   │   ├── manifest.py           Writes manifest.json
 │   │   └── paths.py              Where every file lives
 │   ├── artifacts/                The model files (§10)
@@ -735,7 +738,7 @@ to save (private mode), everything still works; the list just isn't remembered.
 | **12-factor configuration** | Settings come from the environment, not the code | `.env.example` lists every setting; validated on start |
 | **Reproducibility and provenance** | Anyone can rebuild the same thing and see how it was made | Frozen MovieLens release, stable sort orders, `manifest.json`, `snapshot.json` |
 | **Containerisation** | Package each service with everything it needs | One Dockerfile per service; `docker-compose.yml` wires them with health checks |
-| **Continuous integration** | Test every change automatically | GitHub Actions runs all 189 tests and builds the site on every push |
+| **Continuous integration** | Test every change automatically | GitHub Actions runs all 196 tests and builds the site on every push |
 | **Testing pyramid** | Many small fast tests, fewer bigger ones | Unit tests (pipeline rules, maths), service tests (real models), gateway tests with fake upstreams, website tests in a simulated browser |
 | **Data structures for scale** | Store only what matters | Sparse matrices, one-byte half-star ratings, on-demand similarity instead of an all-pairs table |
 
@@ -852,24 +855,107 @@ disk space for the raw files):
 
 # Part 8 — Quality
 
-## 28. Testing
+## 28. Testing and measuring quality
 
-**189 automated tests**, all run by `npm test` and on GitHub for every push:
+**196 automated tests**, all run by `npm test` and on GitHub for every push:
 
 | Part | Tests | What they cover |
 |---|---|---|
 | Data pipeline | 17 | Cleaning rules, missing fields, resuming downloads, TMDB retries, key safety, ratings thresholds, weighted rating |
-| Recommendation service | 88 | Every address with the real models; 60+ edge cases (search, ids, paging, fallbacks, favourites, errors, settings) |
+| Recommendation service | 95 | Every address with the real models; 60+ edge cases (search, ids, paging, fallbacks, favourites, errors, settings); the accuracy method and quality guard |
 | API gateway | 58 | Input rules, hostile input, upstream crashes/timeouts/bad replies, caching, CORS, security headers, rate limiting |
 | Website | 26 | The three tabs, friendly errors, saved-list problems, typos, request races, missing data, keyboard use, no jargon |
 
 Every edge case, what happens, and the test that proves it:
 **[EDGE_CASES.md](EDGE_CASES.md)** (about 110 situations).
 
-The tests check *behaviour*. Recommendation *quality* was checked by looking
-at results for well-known films (and by measuring the "everyday words"
-problem in §11, now an automated test), not yet with an offline accuracy
-score (see §30).
+### Measuring recommendation quality
+
+The tests above prove the system *behaves* correctly. A separate test measures
+whether its suggestions are any *good*, using the standard method for
+recommenders, a **hold-out test** (`ml-service/pipeline/evaluate.py`):
+
+1. Pick 998 people at random from the ratings data.
+2. Hide 20% of each person's ratings. The hidden movies they gave 4★ or more
+   are the "answers".
+3. Remove those hidden ratings from the "Fans also liked" model too, so no
+   method can peek.
+4. Give each method what the website gets: up to 10 of the person's remaining
+   4★+ movies as favourites (like "Picks for you").
+5. Each method suggests 10 movies the person hasn't rated, and we count how
+   many are hidden answers.
+
+| Score | Meaning |
+|---|---|
+| **Precision@10** | Share of the 10 suggestions that were hidden favourites. The main score. |
+| **Recall@10** | Share of *all* their hidden favourites that were found. People have a median of 59 hidden favourites, so even perfect suggestions would average only about 22%. |
+| **Hit rate** | Share of people who got at least one hidden favourite. |
+| **Coverage** | Share of the 10,287 films suggested to anyone at all. Low = everyone gets the same few films. |
+| **Judgeable** | Share of suggestions the test can judge (films in the ratings data). The rest can only count as misses. |
+
+**Results** (998 people, run with `npm run eval`, about a minute;
+full numbers in `ml-service/artifacts/evaluation.json`):
+
+| Method | Precision@10 | Recall@10 | Hit rate | Coverage | Judgeable |
+|---|---|---|---|---|---|
+| Best picks (website default) | 19.0% | 3.3% | 82.2% | 12.2% | 100.0% |
+| Fans also liked | 49.9% | 8.9% | 97.2% | 3.6% | 100.0% |
+| Similar story & cast | 1.8% | 0.3% | 16.5% | 27.0% | 77.2% |
+| Personal picks (API only) | 31.6% | 5.6% | 88.6% | 9.7% | 100.0% |
+| Top rated (no personalisation) | 19.7% | 3.5% | 82.7% | 0.4% | 89.0% |
+| Most rated (baseline) | 39.0% | 6.8% | 92.6% | 0.8% | 100.0% |
+| Random (expected) | 0.7% |  |  |  |  |
+
+**What this shows, honestly:**
+
+- **"Fans also liked" is the strongest method by far.** Half its suggestions
+  (49.9%) are films the person
+  really loved, 70 times better than chance, and clearly better than simply
+  showing the films most people rated (39.0%).
+  It learns real tastes, not just popularity.
+- **"Best picks", the website's default, scores lower than the plain "most
+  rated" list** (19.0% vs
+  39.0%), about the same as Top rated.
+  Blending in story & cast costs accuracy at every step:
+
+  | Story & cast share | Precision@10 | Coverage |
+  |---|---|---|
+  | 0.00 | 49.9% | 3.6% |
+  | 0.25 | 31.1% | 8.0% |
+  | 0.50 | 19.0% | 12.2% |
+  | 0.75 | 10.0% | 17.3% |
+  | 1.00 | 1.8% | 27.0% |
+
+  In exchange, it widens the choice: coverage goes from
+  3.6% (ratings only) to 27.0%
+  (story only). The 50/50 default was a design choice for variety and for new
+  films with no ratings, not a tuned one.
+- **"Similar story & cast" barely predicts what people rate highly**
+  (1.8%, still 2½ times chance).
+  Part of that is the test's bias (below): almost a quarter of its suggestions
+  are films the test can't judge. But even counting only judgeable ones it
+  stays low. Its real job is finding films *like* one you name, which this
+  test doesn't measure.
+- **"Personal picks"** (API only) does well (31.6%)
+  but below "Fans also liked", probably because centring on the person's
+  average gives their dislikes as much say as their loves.
+
+**Limits of this test** (true of every offline test of this kind):
+
+- A suggestion only counts if the person *happened to rate it*. Films they
+  never rated, including every film after October 2023, can only be misses.
+  That understates every method, and most of all those that suggest
+  lesser-known films (story & cast).
+- It favours popular films, because heavy raters have rated most of them. That's
+  why "Most rated" scores so well.
+- The people are heavy raters (500+ ratings), not typical website visitors.
+- It measures "would they love it", not "is it similar", "is it new to them"
+  or "is it varied".
+
+**Quality guard.** A small version (150 people) runs with the other tests
+(`tests/test_evaluation.py`, Q1-Q4). It fails if "Fans also liked" stops
+beating the popularity baselines, if any method drops towards chance, if
+story & cast stops widening the choice, or if hit rates fall.
 
 ## 29. Speed and size
 
@@ -882,6 +968,7 @@ Measured on a laptop:
 | The same list again, or another page of it | a few ms (cached) |
 | Rebuilding the models (`build_all`) | 33 s |
 | Downloading TMDB data (`fetch_tmdb`) | 6 min 21 s |
+| Accuracy test, 1,000 people (`npm run eval`) | 60 s |
 | Model files in the repo | 24 MB |
 | Website download (JavaScript, compressed) | 73 KB |
 
@@ -889,9 +976,10 @@ Measured on a laptop:
 
 - **"Fans also liked" can't know films after October 2023** (the ratings data
   ends there). These films use story & cast, and the site says so.
-- **Quality isn't measured with a number yet.** The next step would be an
-  offline test: hide some of each person's ratings and check how many of the
-  hidden favourites appear in the top 10 (precision@10).
+- **"Best picks" trades accuracy for variety.** The accuracy test (§28)
+  finds its 50/50 blend less accurate (19.0%) than "Fans also liked"
+  (49.9%) and than a plain "most rated" list (39.0%). A smaller story & cast
+  share, or one per feature, would be the next thing to tune.
 - **Some popularity bias.** Films that many people rated (e.g. *Forrest Gump*)
   appear more often in "Fans also liked".
 - **Search matches titles, not meaning:** "the movie with the blue aliens"
@@ -928,7 +1016,7 @@ every edge case tested and listed.
 | Raw word counts | TF-IDF |
 | Collaborative script asked questions in the terminal | Item-based, favourites, personal and Top rated, as an API |
 | Technical words on the page ("Content-based", "Enter your User ID") | Everyday words; favourites instead of user ids |
-| No tests or documentation | 189 tests, CI, handbook, API reference, edge-case list |
+| No tests or documentation | 196 tests, an accuracy test, CI, handbook, API reference, edge-case list |
 
 The original notebooks are kept in [`notebooks/`](../notebooks).
 

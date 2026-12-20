@@ -119,8 +119,34 @@ query is one sparse matrix-vector product over the whole catalog.
 
 ## Testing
 
-189 tests: pipeline 17 (pytest, synthetic data and a fake TMDB), ml-service 88
-(pytest + FastAPI TestClient on the real artifacts), gateway 58 (node:test +
+196 tests: pipeline 17 (pytest, synthetic data and a fake TMDB), ml-service 95
+(pytest + FastAPI TestClient on the real artifacts, plus a 150-person accuracy
+guard), gateway 58 (node:test +
 supertest with a fake upstream), client 26 (Vitest + Testing Library + jsdom).
 GitHub Actions runs all of them and builds the client on every push. Each
 edge-case id in [EDGE_CASES.md](EDGE_CASES.md) appears in its test's name.
+
+## Offline evaluation
+
+`pipeline/evaluate.py` (`npm run eval`) is a hold-out test: for 1,000 sampled
+users, 20% of ratings are hidden and also removed from the item-item model;
+up to 10 remaining 4★+ movies are the seed favourites; candidates exclude
+everything the user kept rated. It runs the engine's own favourites scoring
+(`favourite_components` + `blend`) with the item-item similarity table
+precomputed once (identical cosines, ~1 min total).
+
+| Method | P@10 | Coverage |
+|---|---|---|
+| Item-based CF (blend weight 0) | 49.9% | 3.6% |
+| Most-rated baseline | 39.0% | 0.8% |
+| Personalised (mean-centred) | 31.6% | 9.7% |
+| Hybrid 0.5 (site default) | 19.0% | 12.2% |
+| Weighted-rating popular | 19.7% | 0.4% |
+| Content TF-IDF (weight 1) | 1.8% | 27.0% |
+| Random | 0.7% | |
+
+Precision falls monotonically as the content weight rises; coverage rises.
+Known biases: only rated items can be hits (content has 77% judgeable
+suggestions; everything after October 2023 is unjudgeable), popularity bias
+of heavy raters, and no measure of similarity, novelty or serendipity.
+Results are written to `artifacts/evaluation.json`.

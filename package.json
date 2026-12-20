@@ -13,7 +13,8 @@
     "test:ml": "cd ml-service && python -m pytest",
     "test:api": "npm --prefix api-gateway test",
     "test:web": "npm --prefix client test",
-    "build:data": "cd ml-service && python -m pipeline.build_all"
+    "build:data": "cd ml-service && python -m pipeline.build_all",
+    "eval": "cd ml-service && python -m pipeline.evaluate"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

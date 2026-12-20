@@ -70,14 +70,33 @@ or get an API key to run the site. Posters load straight from TMDB's image serve
 npm test
 ```
 
-**189 automated tests**, also run by GitHub Actions on every push:
+**196 automated tests**, also run by GitHub Actions on every push:
 
 | Part | Tests |
 |---|---|
 | Data pipeline | 17 |
-| Recommendation service | 88 |
+| Recommendation service | 95 |
 | API gateway | 58 |
 | Website | 26 |
+
+### How good are the suggestions?
+
+`npm run eval` runs a hold-out accuracy test: hide 20% of 1,000 people's
+ratings, give each method their remaining favourites, and count how many
+hidden 4★+ movies land in its top 10 (precision@10):
+
+| Method | Precision@10 |
+|---|---|
+| Fans also liked | 49.9% |
+| Most rated (baseline) | 39.0% |
+| Best picks (site default) | 19.0% |
+| Top rated | 19.7% |
+| Similar story & cast | 1.8% |
+| Random | 0.7% |
+
+"Fans also liked" clearly beats the baselines. The default 50/50 blend trades
+accuracy for variety and is not yet tuned. The test's own biases are explained in the
+[Handbook §28](docs/HANDBOOK.md#28-testing-and-measuring-quality).
 
 ## Refreshing the data
 

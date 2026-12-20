@@ -65,7 +65,11 @@ class RecommendationEngine:
 
     # ---- construction --------------------------------------------------
     @classmethod
-    def from_artifacts(cls, settings: Settings) -> "RecommendationEngine":
+    def from_artifacts(
+        cls, settings: Settings, collaborative: CollaborativeRecommender | None = None
+    ) -> "RecommendationEngine":
+        """Load every model from disk. `collaborative` replaces the stored
+        ratings model; the offline evaluation passes one with test ratings hidden."""
         d = settings.artifacts_dir
         needed = [paths.CATALOG_FILE, paths.CONTENT_VECTORS_FILE, paths.RATINGS_MATRIX_FILE, paths.POPULARITY_FILE]
         missing = [name for name in needed if not (d / name).exists()]
@@ -78,7 +82,7 @@ class RecommendationEngine:
         popularity = pd.read_parquet(d / paths.POPULARITY_FILE)
         catalog = Catalog(pd.read_parquet(d / paths.CATALOG_FILE), popularity, settings.image_base_url)
         content = ContentRecommender(sp.load_npz(d / paths.CONTENT_VECTORS_FILE))
-        collab = CollaborativeRecommender.load(d / paths.RATINGS_MATRIX_FILE)
+        collab = collaborative or CollaborativeRecommender.load(d / paths.RATINGS_MATRIX_FILE)
         log.info(
             "Loaded %d movies (content), %d movies x %d users (collaborative)",
             len(catalog), collab.n_items, collab.n_users,
@@ -111,8 +115,9 @@ class RecommendationEngine:
         ranks = rankdata(scores, method="average") - 1
         return ranks / max(len(scores) - 1, 1)
 
-    def _blend(self, content: np.ndarray, collab: np.ndarray) -> np.ndarray:
-        w = self.settings.hybrid_content_weight
+    def blend(self, content: np.ndarray, collab: np.ndarray, weight: float | None = None) -> np.ndarray:
+        """weight * content + (1 - weight) * collab; weight defaults to the setting."""
+        w = self.settings.hybrid_content_weight if weight is None else weight
         return w * content + (1 - w) * collab
 
     def _collab_in_catalog_order(self, tmdb_id: int) -> np.ndarray:
@@ -137,7 +142,7 @@ class RecommendationEngine:
         content = self.content.similarities(row)
         if not self.collab.has_item(tmdb_id):
             return Recommendation(self._top(content, exclude=row), row, fallback="content")
-        blended = self._blend(self._percentile(content), self._percentile(self._collab_in_catalog_order(tmdb_id)))
+        blended = self.blend(self._percentile(content), self._percentile(self._collab_in_catalog_order(tmdb_id)))
         return Recommendation(self._top(blended, exclude=row), row)
 
     def similar(self, strategy: Strategy, tmdb_id: int) -> Recommendation:
@@ -153,16 +158,24 @@ class RecommendationEngine:
         Works for anyone, with no account or rating history.
         """
         rows = [self.catalog.row_of(t) for t in tmdb_ids]  # raises MovieNotFound
-        content = np.mean([self._percentile(self.content.similarities(r)) for r in rows], axis=0)
-        rated = [t for t in tmdb_ids if self.collab.has_item(t)]
-        if rated:
-            collab = np.mean([self._percentile(self._collab_in_catalog_order(t)) for t in rated], axis=0)
-            scores = self._blend(content, collab)
-        else:
-            scores = content
+        content, collab = self.favourite_components(tmdb_ids)
+        scores = content if collab is None else self.blend(content, collab)
         scores = scores.astype(np.float64)
         scores[rows] = -np.inf  # don't recommend the favourites themselves
-        return Recommendation(self._top(scores), fallback=None if rated else "content")
+        return Recommendation(self._top(scores), fallback=None if collab is not None else "content")
+
+    def favourite_components(self, tmdb_ids) -> tuple[np.ndarray, np.ndarray | None]:
+        """The two halves of "Picks for you", in catalog order, before blending:
+        the mean content percentile over all favourites, and the mean
+        collaborative percentile over the favourites that have ratings (None if
+        none has). Shared with the offline evaluation (pipeline/evaluate.py)."""
+        rows = [self.catalog.row_of(t) for t in tmdb_ids]  # raises MovieNotFound
+        content = np.mean([self._percentile(self.content.similarities(r)) for r in rows], axis=0)
+        rated = [t for t in tmdb_ids if self.collab.has_item(t)]
+        if not rated:
+            return content, None
+        collab = np.mean([self._percentile(self._collab_in_catalog_order(t)) for t in rated], axis=0)
+        return content, collab
 
     def for_movies(self, tmdb_ids: list[int]) -> tuple[Recommendation, list[int]]:
         """Returns (recommendation, ids that were skipped as unknown).

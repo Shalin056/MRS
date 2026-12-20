@@ -12,7 +12,7 @@ Where the tests live:
 | Part | Test file | Tests |
 |---|---|---|
 | Data pipeline | `ml-service/tests/test_pipeline.py` | 17 |
-| Recommendation service | `ml-service/tests/test_edge_cases.py`, `test_api.py`, `test_catalog.py` | 88 |
+| Recommendation service | `ml-service/tests/test_edge_cases.py`, `test_api.py`, `test_catalog.py`, `test_evaluation.py` | 95 |
 | API gateway | `api-gateway/tests/edge.test.js`, `app.test.js` | 58 |
 | Website | `client/src/test/edge.test.jsx`, `App.test.jsx` | 26 |
 
@@ -190,6 +190,16 @@ Run them all with `npm test` from the repo root.
 | C20 | Very narrow screens (down to 263 px) | Nothing sticks out sideways; the paging row wraps | 🔎 |
 | C21 | Words like "collaborative", "hybrid", "algorithm" | Never shown anywhere on the page | ✅ |
 
+## 5. Recommendation quality (the accuracy guard)
+
+| Id | Situation | What happens | |
+|---|---|---|---|
+| Q0 | Hidden test ratings leaking into the model | Removed from the ratings model before scoring; the fast similarity table matches the service's | ✅ |
+| Q1 | A change makes "Fans also liked" no better than popularity | Test fails unless it beats "most rated" by 3+ points and "Top rated" | ✅ |
+| Q2 | A method drifts towards random | Test fails unless Best picks and Personal picks are 10x chance, story & cast 1.5x | ✅ |
+| Q3 | The blend stops adding variety | Test fails unless more story & cast means more coverage | ✅ |
+| Q4 | Fewer people get anything they love | Test fails if hit rates drop (Fans also liked below 90%, Best picks below 70%) | ✅ |
+
 ---
 
 ## Known limitations (⚠️ not handled)
@@ -213,6 +223,7 @@ Being honest about what is *not* covered:
 7. **Lists stop at 100 results** (10 pages of 10). That's a deliberate limit.
 8. **Huge request headers** (over 16 KB) are refused by Node.js itself, with
    a plain-text 431 rather than our JSON error shape.
-9. **Recommendation quality has not been measured** with an offline accuracy
-   test (e.g. precision@10 on held-out ratings). The checks above prove
-   *behaviour*, not how good the suggestions are.
+9. **"Best picks" is less accurate than it could be.** The accuracy test
+   (`npm run eval`, see the handbook §28) scores its 50/50 blend at 19.0%
+   precision@10, below "Fans also liked" (49.9%) and a plain most-rated
+   list (39.0%). Tuning the blend is the next step.
