@@ -4,9 +4,37 @@ import { useAsync } from '../hooks/useAsync.js';
 import { Poster } from './MovieCard.jsx';
 import { ErrorMessage, Loading } from './Status.jsx';
 
-const list = (items) => (items?.length ? items.join(', ') : '—');
+const list = (items) => (items?.length ? items.join(', ') : null);
 
-/** Modal dialog with everything we know about one movie. */
+const languageNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'language' }) : null;
+function languageName(code) {
+  if (!code) return null;
+  try {
+    return languageNames?.of(code) ?? code.toUpperCase();
+  } catch {
+    return code.toUpperCase();
+  }
+}
+
+function duration(minutes) {
+  if (!minutes) return null;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h && `${h} h`, m && `${m} min`].filter(Boolean).join(' ');
+}
+
+/** One label/value row, skipped when there is nothing to show. */
+function Row({ label, children }) {
+  if (children == null || children === '') return null;
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </>
+  );
+}
+
+/** Pop-up with everything we know about one movie. */
 export function MovieDetails({ movieId, onClose, onFindSimilar }) {
   const dialog = useRef(null);
   const { data: movie, loading, error } = useAsync((signal) => api.movie(movieId, { signal }), [movieId]);
@@ -36,37 +64,27 @@ export function MovieDetails({ movieId, onClose, onFindSimilar }) {
             {movie.tagline && <p className="details__tagline">“{movie.tagline}”</p>}
 
             <dl>
-              <dt>Genres</dt>
-              <dd>{list(movie.genres)}</dd>
-              <dt>Overview</dt>
-              <dd>{movie.overview}</dd>
-              <dt>Rating</dt>
-              <dd>
-                {movie.vote_average != null ? `${movie.vote_average}/10 on TMDB` : '—'}
-                {movie.rating_mean != null &&
-                  ` · ${movie.rating_mean}/5 from ${movie.rating_count.toLocaleString()} MovieLens ratings`}
-              </dd>
-              <dt>Runtime</dt>
-              <dd>{movie.runtime ? `${movie.runtime} minutes` : '—'}</dd>
-              <dt>Original language</dt>
-              <dd>{movie.original_language?.toUpperCase()}</dd>
-              <dt>Director</dt>
-              <dd>{list(movie.directors)}</dd>
-              <dt>Writers</dt>
-              <dd>{list(movie.writers)}</dd>
-              <dt>Cast</dt>
-              <dd>
-                {movie.cast.length
-                  ? movie.cast.map((c) => (c.character ? `${c.name} (${c.character})` : c.name)).join(', ')
-                  : '—'}
-              </dd>
-              <dt>Production companies</dt>
-              <dd>{list(movie.production_companies)}</dd>
+              <Row label="What it's about">{movie.overview}</Row>
+              <Row label="Genre">{list(movie.genres)}</Row>
+              <Row label="Rating">
+                {movie.vote_average > 0 && `★ ${movie.vote_average.toFixed(1)} out of 10`}
+                {movie.rating_count > 0 &&
+                  ` · ${movie.rating_count.toLocaleString()} fans gave it ${movie.rating_mean.toFixed(1)} out of 5 stars`}
+              </Row>
+              <Row label="Length">{duration(movie.runtime)}</Row>
+              <Row label="Language">{languageName(movie.original_language)}</Row>
+              <Row label="Directed by">{list(movie.directors)}</Row>
+              <Row label="Written by">{list(movie.writers)}</Row>
+              <Row label="Starring">
+                {movie.cast.length > 0 &&
+                  movie.cast.map((c) => (c.character ? `${c.name} as ${c.character}` : c.name)).join(', ')}
+              </Row>
+              <Row label="Made by">{list(movie.production_companies)}</Row>
             </dl>
 
             {onFindSimilar && (
               <button type="button" className="btn" onClick={() => onFindSimilar(movie)}>
-                Recommend movies like this
+                Find movies like this
               </button>
             )}
           </div>

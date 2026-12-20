@@ -60,6 +60,7 @@ class RecommendationEngine:
         # Per-instance memoisation of the expensive ranking step.
         self._similar = lru_cache(maxsize=settings.cache_size)(self._similar_uncached)
         self._for_user = lru_cache(maxsize=settings.cache_size)(self._for_user_uncached)
+        self._for_movies = lru_cache(maxsize=settings.cache_size)(self._for_movies_uncached)
 
     # ---- construction --------------------------------------------------
     @classmethod
@@ -87,6 +88,23 @@ class RecommendationEngine:
         top = top[np.argsort(-scores[top], kind="stable")]
         return [(int(i), round(float(scores[i]), 4)) for i in top if np.isfinite(scores[i]) and scores[i] > 0]
 
+    @staticmethod
+    def _percentile(scores: np.ndarray) -> np.ndarray:
+        """Each score's rank in the catalog, scaled to 0..1 (1 = most similar).
+
+        Content and collaborative similarities live on different scales
+        (content cosines are ~4x smaller) and have very different outliers
+        (sequels score near 1.0 on content). Blending ranks instead of raw
+        scores gives each method an equal say, so neither drowns out the other.
+        """
+        ranks = np.empty(len(scores), dtype=np.float64)
+        ranks[np.argsort(scores, kind="stable")] = np.arange(len(scores))
+        return ranks / max(len(scores) - 1, 1)
+
+    def _blend(self, content: np.ndarray, collab: np.ndarray) -> np.ndarray:
+        w = self.settings.hybrid_content_weight
+        return w * content + (1 - w) * collab
+
     def _collab_in_catalog_order(self, tmdb_id: int) -> np.ndarray:
         scores = np.zeros(len(self.catalog), dtype=np.float64)
         scores[self._collab_to_catalog] = self.collab.item_similarities(tmdb_id)
@@ -104,17 +122,41 @@ class RecommendationEngine:
                 raise NotEnoughRatings(self.catalog.frame.iloc[row]["title"])
             return Recommendation(self._top(self._collab_in_catalog_order(tmdb_id), exclude=row), row)
 
-        # Hybrid: weighted blend; falls back to pure content when the movie
-        # has no ratings (the collaborative "cold start" problem).
+        # Hybrid: weighted blend of percentile ranks; falls back to pure
+        # content when the movie has no ratings (the "cold start" problem).
         content = self.content.similarities(row)
         if not self.collab.has_item(tmdb_id):
             return Recommendation(self._top(content, exclude=row), row, fallback="content")
-        w = self.settings.hybrid_content_weight
-        blended = w * content + (1 - w) * self._collab_in_catalog_order(tmdb_id)
+        blended = self._blend(self._percentile(content), self._percentile(self._collab_in_catalog_order(tmdb_id)))
         return Recommendation(self._top(blended, exclude=row), row)
 
     def similar(self, strategy: Strategy, tmdb_id: int) -> Recommendation:
         return self._similar(strategy, int(tmdb_id))
+
+    def _for_movies_uncached(self, tmdb_ids: tuple[int, ...]) -> Recommendation:
+        """Recommendations for someone who loves *all* of these movies.
+
+        Average each favourite's percentile ranks: content similarity for
+        every favourite, collaborative similarity for those with enough
+        ratings, then blend like the hybrid. A movie close to *all* the
+        favourites beats one that is very close to just one of them.
+        Works for anyone, with no account or rating history.
+        """
+        rows = [self.catalog.row_of(t) for t in tmdb_ids]  # raises MovieNotFound
+        content = np.mean([self._percentile(self.content.similarities(r)) for r in rows], axis=0)
+        rated = [t for t in tmdb_ids if self.collab.has_item(t)]
+        if rated:
+            collab = np.mean([self._percentile(self._collab_in_catalog_order(t)) for t in rated], axis=0)
+            scores = self._blend(content, collab)
+        else:
+            scores = content
+        scores = scores.astype(np.float64)
+        scores[rows] = -np.inf  # don't recommend the favourites themselves
+        return Recommendation(self._top(scores), fallback=None if rated else "content")
+
+    def for_movies(self, tmdb_ids: list[int]) -> Recommendation:
+        # Order and duplicates don't change the answer, so normalise the cache key.
+        return self._for_movies(tuple(sorted({int(t) for t in tmdb_ids})))
 
     def _for_user_uncached(self, user_id: int) -> Recommendation:
         if not self.collab.has_user(user_id):

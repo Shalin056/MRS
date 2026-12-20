@@ -3,17 +3,18 @@ import { api } from '../api/client.js';
 import { ResultsSection } from '../components/ResultsSection.jsx';
 import { useAsync } from '../hooks/useAsync.js';
 
-/** Top-rated movies (weighted MovieLens rating), optionally by genre. */
+/** The highest-rated movies of all time, optionally for one genre. */
 export function PopularView({ onShowDetails, onSelectMovie }) {
   const [genre, setGenre] = useState('');
   const genres = useAsync((signal) => api.genres({ signal }), []);
 
   return (
     <>
+      <p className="lead">The best-loved movies of all time, rated by thousands of movie fans.</p>
       <label className="select">
         <span>Genre</span>
         <select value={genre} onChange={(e) => setGenre(e.target.value)}>
-          <option value="">All genres</option>
+          <option value="">Any genre</option>
           {genres.data?.map((g) => (
             <option key={g} value={g}>{g}</option>
           ))}
@@ -21,7 +22,7 @@ export function PopularView({ onShowDetails, onSelectMovie }) {
       </label>
       <ResultsSection
         key={genre}
-        title={genre ? `Most popular ${genre} movies` : 'Most popular movies'}
+        title={genre ? `Top rated ${genre} movies` : 'Top rated movies'}
         load={(page, signal) => api.popular(genre || undefined, page, { signal })}
         onShowDetails={onShowDetails}
         onFindSimilar={onSelectMovie}

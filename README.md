@@ -1,12 +1,15 @@
 # MRS: Movie Recommendation System
 
-Find movies you'll like in three ways:
+A website that helps anyone find their next favourite movie, with no sign-up and no technical knowledge needed:
 
-- **Content-based:** movies with a similar story, genres, keywords, cast and director
-- **Collaborative:** movies that the same people rated alike (MovieLens ratings)
-- **Hybrid:** a blend of both
+- **Find similar movies:** type a movie you enjoyed and pick what you want to see:
+  *Best picks* (a blend of everything), *Similar story & cast*, or *Fans also liked*.
+- **Picks for you:** add a few movies you love and get suggestions that fit all of them.
+- **Top rated:** the best-loved movies of all time, by genre.
 
-You can also get **personalised picks for a MovieLens user** and browse the **most popular movies** by genre.
+Behind the scenes those are content-based, item-based collaborative and hybrid
+recommenders (see [docs/architecture.md](docs/architecture.md)); the site itself
+only uses everyday words.
 
 Built with React, Node/Express and Python/FastAPI, on the
 [TMDB 5000](https://www.kaggle.com/datasets/tmdb/tmdb-movie-metadata) and
@@ -87,7 +90,7 @@ MRS/
 │   └── src/
 │       ├── api/            REST client
 │       ├── components/     SearchBox, MovieCard, MovieDetails, Pagination, ...
-│       ├── views/          By movie / For a user / Popular
+│       ├── views/          Find similar / Picks for you / Top rated
 │       ├── hooks/          useAsync, useDebounce
 │       └── styles/         theme.css
 ├── api-gateway/            Node / Express public API

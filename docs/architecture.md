@@ -79,12 +79,13 @@ All similarities are **cosine similarity**. Vectors are L2-normalised once at
 startup, so similarity is a plain dot product: one sparse matrix-vector product
 scores a movie against the whole catalog in milliseconds.
 
-| Method | Question it answers | How |
+| Method (name on the website) | Question it answers | How |
 |---|---|---|
-| **Content-based** | "What has a similar story and people?" | Bag-of-words (5,000 terms) over each movie's *tags*: overview, genres, keywords, top-5 cast, director(s) and studios, lower-cased and Porter-stemmed. |
-| **Collaborative (item-based)** | "What did people who liked this also like?" | Each movie is a vector of its ratings from 6,155 active MovieLens users. Movies are similar when the same users rated them alike. |
-| **Hybrid** | Both at once | `0.5 * content + 0.5 * collaborative` (weight configurable). If the movie has no ratings (cold start) it falls back to content-based and says so. |
-| **Personalised** | "What should *this user* watch?" | Centre the user's ratings on their own mean (likes positive, dislikes negative) and score every movie by its similarity to what they rated: `score = Unit · (Unitᵀ[rated] · centred)`. Already-rated movies are excluded. Unknown users fall back to *Popular*. |
+| **Content-based** (*Similar story & cast*) | "What has a similar story and people?" | Bag-of-words (5,000 terms) over each movie's *tags*: overview, genres, keywords, top-5 cast, director(s) and studios, lower-cased and Porter-stemmed. |
+| **Collaborative, item-based** (*Fans also liked*) | "What did people who liked this also like?" | Each movie is a vector of its ratings from 6,155 active MovieLens users. Movies are similar when the same users rated them alike. |
+| **Hybrid** (*Best picks*, the default) | Both at once | Turn each method's scores into percentile ranks (0 to 1), then `0.5 * content + 0.5 * collaborative` (weight configurable). Ranks, not raw scores, because collaborative cosines are about 4x larger than content ones and would otherwise drown them out. If the movie has no ratings (cold start) it falls back to content-based and says so. |
+| **From favourites** (*Picks for you*) | "What fits all the movies I love?" | Average the hybrid scores of up to 10 chosen movies and drop the movies themselves. Needs no account: the list is kept in the visitor's browser (localStorage). |
+| **Personalised** (API only) | "What should *this user* watch?" | Centre the user's ratings on their own mean (likes positive, dislikes negative) and score every movie by its similarity to what they rated: `score = Unit · (Unitᵀ[rated] · centred)`. Already-rated movies are excluded. Unknown users fall back to *Popular*. |
 | **Popular** | "What is good in general?" | IMDb-style weighted rating `v/(v+m)·R + m/(v+m)·C` with m = 250, so a film with three 5-star ratings doesn't outrank one with 80,000 ratings averaging 4.4. Optional genre filter. |
 
 ## Data pipeline
@@ -192,4 +193,15 @@ If it had to grow:
 | TMDB credits joined on *title* (pairs different films with the same name) | Joined on movie id |
 | Director never counted in content similarity (crew string was split into single letters) | Directors are part of the tags |
 | Collaborative script asked questions on the terminal (`input()`), used undefined variables, `/details` crashed | Item-based, personalised and popular recommendations as API endpoints |
-| No tests, no docs, no deployment story | 30 automated tests across three suites, CI, Docker Compose, architecture and API docs |
+| No tests, no docs, no deployment story | 38 automated tests across three suites, CI, Docker Compose, architecture and API docs |
+
+## Designed for non-technical visitors
+
+The website never shows technical terms. The three methods are named by what a
+visitor gets (*Best picks*, *Similar story & cast*, *Fans also liked*) with a
+one-line explanation; errors are mapped from codes to friendly sentences in the
+client (`client/src/api/client.js`), with a recovery button where possible; the
+first screen shows top-rated movies so there is always something to click. The
+original "enter your MovieLens user ID" screen was replaced by *Picks for you*,
+since visitors don't have a MovieLens ID; the per-user endpoints stay in the API.
+A client test checks that words like "collaborative" never appear on the page.

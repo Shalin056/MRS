@@ -49,6 +49,17 @@ describe('API gateway', () => {
     assert.equal(ml.calls.length, 0);
   });
 
+  it('recommends from a list of favourite movies', async () => {
+    const ml = fakeMl({ '/recommendations/for-movies': page([movie(863, 'Toy Story 2')]) });
+    const ok = await request(appWith(ml)).get('/api/v1/recommendations/for-movies?ids=862,12');
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.results[0].poster_url, 'poster/863');
+    assert.match(ml.calls[0], /^\/recommendations\/for-movies\?ids=862%2C12/);
+
+    const bad = await request(appWith(ml)).get('/api/v1/recommendations/for-movies?ids=1;drop');
+    assert.equal(bad.status, 400);
+  });
+
   it('passes through upstream not-found errors', async () => {
     const res = await request(appWith(fakeMl({}))).get('/api/v1/movies/1');
     assert.equal(res.status, 404);

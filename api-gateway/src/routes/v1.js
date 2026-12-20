@@ -49,6 +49,19 @@ export function createV1Router({ ml, posters }) {
   );
 
   router.get(
+    '/recommendations/for-movies',
+    validate({
+      query: z.object({
+        ids: z.string().regex(/^\d+(,\d+){0,9}$/, 'Expected 1-10 comma-separated movie ids'),
+        ...paging,
+      }),
+    }),
+    async (req, res) => {
+      res.json(await withPosters(await call(req, `/recommendations/for-movies${qs(req.valid.query)}`)));
+    },
+  );
+
+  router.get(
     '/recommendations/:strategy/:id',
     validate({
       params: z.object({ strategy: z.enum(['content', 'collaborative', 'hybrid']), id }),

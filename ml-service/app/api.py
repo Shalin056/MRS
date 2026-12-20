@@ -78,6 +78,28 @@ def popular(
     return {"strategy": "popular", "results": results, "pagination": meta}
 
 
+MAX_FAVOURITES = 10
+
+
+@router.get("/recommendations/for-movies", response_model=RecommendationResponse, tags=["recommendations"])
+def for_favourite_movies(
+    request: Request,
+    ids: str = Query(
+        ..., pattern=r"^\d+(,\d+){0,%d}$" % (MAX_FAVOURITES - 1),
+        description=f"Comma-separated TMDB ids of up to {MAX_FAVOURITES} movies the person loves",
+    ),
+    page: int = PageQ,
+    page_size: int | None = SizeQ,
+    engine: RecommendationEngine = Depends(get_engine),
+):
+    tmdb_ids = [int(i) for i in ids.split(",")]
+    page, size = _page_params(request, page, page_size)
+    rec = engine.for_movies(tmdb_ids)
+    results, meta = _paginate(engine, rec.ranked, page, size)
+    sources = [engine.catalog.summary(engine.catalog.row_of(t)) for t in dict.fromkeys(tmdb_ids)]
+    return {"strategy": "favourites", "sources": sources, "fallback": rec.fallback, "results": results, "pagination": meta}
+
+
 @router.get(
     "/recommendations/{strategy}/{tmdb_id}", response_model=RecommendationResponse, tags=["recommendations"]
 )

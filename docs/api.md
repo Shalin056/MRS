@@ -74,6 +74,13 @@ Full details: everything in a list item plus `overview`, `tagline`, `runtime`,
 - `collaborative` returns `404 NOT_ENOUGH_RATINGS` for movies with too few ratings.
 - `hybrid` then falls back to content-based and sets `"fallback": "content"`.
 
+### `GET /recommendations/for-movies?ids=862,12,9806&page=1`
+
+Recommendations for someone who loves all of the given movies (1-10 TMDB ids,
+comma-separated). Used by the website's *Picks for you* tab. The response has
+`"strategy": "favourites"` and a `sources` list instead of `source`; the chosen
+movies never appear in the results. Unknown ids give `404 MOVIE_NOT_FOUND`.
+
 ### `GET /recommendations/popular?genre=Animation&page=1`
 
 Top movies by weighted MovieLens rating; `genre` is optional (see `/genres`).
@@ -84,7 +91,7 @@ List of genre names.
 
 ### `GET /users/sample?limit=8`
 
-A few MovieLens user ids that exist in the model, for trying the personalised view.
+A few MovieLens user ids that exist in the model, for trying the personalised endpoints (not used by the website).
 
 ### `GET /users/{user_id}`
 

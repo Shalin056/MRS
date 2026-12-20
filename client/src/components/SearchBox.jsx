@@ -3,8 +3,12 @@ import { api } from '../api/client.js';
 import { useAsync } from '../hooks/useAsync.js';
 import { useDebounce } from '../hooks/useDebounce.js';
 
-/** Movie title search with live suggestions (keyboard accessible). */
-export function SearchBox({ onSelect }) {
+/**
+ * Movie title search with live suggestions (keyboard accessible).
+ * `keepText`: leave the chosen title in the box (true) or clear it (false,
+ * handy when adding several favourites in a row).
+ */
+export function SearchBox({ onSelect, placeholder = 'Type a movie you like, e.g. Toy Story', buttonLabel = 'Find movies', keepText = true, label = 'Movie title' }) {
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -15,7 +19,7 @@ export function SearchBox({ onSelect }) {
   const results = data?.results ?? [];
 
   const choose = (movie) => {
-    setText(movie.title);
+    setText(keepText ? movie.title : '');
     setOpen(false);
     setActive(-1);
     onSelect(movie);
@@ -38,14 +42,15 @@ export function SearchBox({ onSelect }) {
     e.preventDefault();
     const pick = results[active >= 0 ? active : 0];
     if (pick) choose(pick);
+    else setOpen(true);
   };
 
   return (
     <form className="search" role="search" onSubmit={onSubmit}>
       <input
         type="text"
-        placeholder="Enter a movie title"
-        aria-label="Movie title"
+        placeholder={placeholder}
+        aria-label={label}
         role="combobox"
         aria-expanded={open && results.length > 0}
         aria-controls={listId}
@@ -61,7 +66,7 @@ export function SearchBox({ onSelect }) {
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={onKeyDown}
       />
-      <button type="submit" className="btn">Recommend</button>
+      <button type="submit" className="btn">{buttonLabel}</button>
 
       {open && query && (
         <ul className="search__list" id={listId} role="listbox">
@@ -69,7 +74,7 @@ export function SearchBox({ onSelect }) {
           {error && <li className="search__hint">{error.message}</li>}
           {!loading && !error && !results.length && (
             <li className="search__hint">
-              No match.
+              We couldn't find "{query}".
               {data?.suggestions?.length > 0 && (
                 <>
                   {' '}Did you mean{' '}

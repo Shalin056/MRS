@@ -9,14 +9,19 @@ export function Poster({ movie, className = 'poster' }) {
 export function MovieCard({ movie, onShowDetails, onFindSimilar }) {
   return (
     <li className="card">
-      <Poster movie={movie} />
+      <button type="button" className="card__poster" onClick={() => onShowDetails(movie)} aria-label={`About ${movie.title}`}>
+        <Poster movie={movie} />
+      </button>
       <p className="card__title">
         {movie.title}
         {movie.release_year && <small> ({movie.release_year})</small>}
       </p>
+      {movie.vote_average > 0 && (
+        <p className="card__rating" aria-label={`Rated ${movie.vote_average} out of 10`}>★ {movie.vote_average.toFixed(1)}</p>
+      )}
       <div className="card__actions">
         <button type="button" className="btn btn--small" onClick={() => onShowDetails(movie)}>
-          Show Details
+          About this movie
         </button>
         {onFindSimilar && (
           <button type="button" className="btn btn--small btn--ghost" onClick={() => onFindSimilar(movie)}>

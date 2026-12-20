@@ -55,6 +55,7 @@ class Page(BaseModel):
 class RecommendationResponse(BaseModel):
     strategy: str
     source: MovieSummary | None = None
+    sources: list[MovieSummary] = Field([], description="The favourite movies, for /recommendations/for-movies")
     fallback: str | None = Field(None, description="Set when a different strategy had to be used")
     results: list[ScoredMovie]
     pagination: Page

@@ -67,6 +67,12 @@ def test_collaborative_needs_ratings(client, engine):
     assert hybrid["fallback"] == "content"
 
 
+def test_unknown_route_uses_standard_error_shape(client):
+    r = client.get("/no/such/route")
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "NOT_FOUND"
+
+
 def test_invalid_strategy_is_validation_error(client):
     r = client.get(f"/recommendations/magic/{DARK_KNIGHT}")
     assert r.status_code == 422
@@ -89,7 +95,37 @@ def test_personalised_recommendations_skip_rated_movies(client, engine):
     assert body["results"] and not {m["tmdb_id"] for m in body["results"]} & rated
 
 
+def test_recommendations_from_favourite_movies(client):
+    toy_story, finding_nemo = 862, 12
+    body = client.get("/recommendations/for-movies", params={"ids": f"{toy_story},{finding_nemo}"}).json()
+    ids = [m["tmdb_id"] for m in body["results"]]
+    assert body["strategy"] == "favourites"
+    assert [s["title"] for s in body["sources"]] == ["Toy Story", "Finding Nemo"]
+    assert toy_story not in ids and finding_nemo not in ids
+    assert "Toy Story 2" in titles(body)[:10]
+
+
+def test_favourites_validation(client):
+    assert client.get("/recommendations/for-movies", params={"ids": "1,abc"}).status_code == 422
+    assert client.get("/recommendations/for-movies", params={"ids": ",".join(["862"] * 11)}).status_code == 422
+    r = client.get("/recommendations/for-movies", params={"ids": "862,1"})
+    assert r.status_code == 404 and r.json()["error"]["code"] == "MOVIE_NOT_FOUND"
+
+
 def test_unknown_user_gets_popular_fallback(client):
     body = client.get("/users/999999999/recommendations").json()
     assert body["fallback"] == "popular"
     assert client.get("/users/999999999").status_code == 404
+
+
+def test_blend_gives_both_methods_a_say(client):
+    """Regression: raw collaborative scores are ~4x larger than content ones,
+    so an unscaled blend recommended action blockbusters for romance fans."""
+    titanic, notebook, dark_knight = 597, 11036, 155
+    body = client.get("/recommendations/for-movies", params={"ids": f"{titanic},{notebook}"}).json()
+    romances = [m for m in body["results"] if "Romance" in m["genres"]]
+    assert len(romances) >= 4, titles(body)
+
+    # ...while sequels (near-identical text) don't crowd out everything else.
+    top = titles(client.get(f"/recommendations/hybrid/{dark_knight}").json())
+    assert sum("Batman" in t for t in top) <= 4, top
