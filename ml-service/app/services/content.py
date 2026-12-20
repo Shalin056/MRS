@@ -1,6 +1,6 @@
 """Content-based filtering: movies whose tags (plot, genres, keywords, cast,
 director, studios) look most alike, measured by cosine similarity of their
-bag-of-words vectors."""
+TF-IDF vectors."""
 
 from __future__ import annotations
 

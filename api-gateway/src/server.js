@@ -3,7 +3,6 @@ import pino from 'pino';
 import { createApp } from './app.js';
 import { createMlClient } from './clients/mlClient.js';
 import { loadConfig } from './config.js';
-import { createPosterService } from './services/posterService.js';
 
 const config = loadConfig();
 const logger = pino({
@@ -18,9 +17,8 @@ const ml = createMlClient({
   cacheMaxEntries: config.cache.responseMaxEntries,
   logger,
 });
-const posters = createPosterService({ ...config.tmdb, ttlMs: config.cache.posterTtlMs, logger });
 
-const server = createApp({ config, ml, posters, logger }).listen(config.port, () => {
+const server = createApp({ config, ml, logger }).listen(config.port, () => {
   logger.info(`API gateway listening on http://localhost:${config.port} (ML service: ${config.ml.baseUrl})`);
 });
 

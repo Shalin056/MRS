@@ -8,10 +8,14 @@ Same method as the original "Collaborative mrs" notebook:
   3. Store the movie x user rating matrix (the original `pt` pivot table).
      The service computes item-item cosine similarity from it on demand.
 
-Also produces a popularity table (used for the "Popular" view and for users
-with no history) ranked by an IMDb-style weighted rating:
+Also produces the popularity table used by "Top rated" (and for unknown
+users). It ranks *every* catalog movie by an IMDb-style weighted rating of its
+current TMDB votes:
     score = v/(v+m) * R + m/(v+m) * C
-where R = mean rating, v = number of ratings, C = global mean, m = 250.
+where R = average vote (0-10), v = number of votes, C = average over the
+catalog, m = 1,000. TMDB votes are used rather than MovieLens ratings because
+MovieLens stops in 2023, so films released since could never rank. The
+MovieLens average and count are kept alongside, for the "fans gave it" line.
 
 Storage: the 195 MB pandas pivot table becomes a sparse matrix with ratings
 stored as uint8 (rating * 2, MovieLens uses half stars) -> a few MB.
@@ -34,7 +38,7 @@ log = logging.getLogger("pipeline.collaborative")
 
 MIN_USER_RATINGS = 500
 MIN_MOVIE_RATINGS = 50
-POPULARITY_MIN_VOTES = 250
+POPULARITY_MIN_VOTES = 1000
 
 
 def load_ratings(catalog_ids: set[int]) -> pd.DataFrame:
@@ -55,13 +59,20 @@ def load_ratings(catalog_ids: set[int]) -> pd.DataFrame:
     return ratings[["userId", "tmdbId", "rating"]]
 
 
-def build_popularity(ratings: pd.DataFrame) -> pd.DataFrame:
-    stats = ratings.groupby("tmdbId")["rating"].agg(rating_mean="mean", rating_count="count").reset_index()
-    global_mean = float(ratings["rating"].mean())
-    v, r, m = stats["rating_count"], stats["rating_mean"], POPULARITY_MIN_VOTES
-    stats["score"] = (v / (v + m)) * r + (m / (v + m)) * global_mean
-    stats = stats.rename(columns={"tmdbId": "tmdb_id"}).sort_values("score", ascending=False)
-    return stats.reset_index(drop=True)
+def build_popularity(catalog: pd.DataFrame, ratings: pd.DataFrame) -> pd.DataFrame:
+    votes = catalog[["tmdb_id", "vote_average", "vote_count"]].copy()
+    votes["vote_average"] = votes["vote_average"].fillna(0.0).astype(float)
+    votes["vote_count"] = votes["vote_count"].fillna(0).astype(float)
+    voted = votes["vote_count"] > 0
+    global_mean = float((votes.loc[voted, "vote_average"] * votes.loc[voted, "vote_count"]).sum() / votes.loc[voted, "vote_count"].sum())
+    v, r, m = votes["vote_count"], votes["vote_average"], POPULARITY_MIN_VOTES
+    votes["score"] = (v / (v + m)) * r + (m / (v + m)) * global_mean
+
+    fans = ratings.groupby("tmdbId")["rating"].agg(rating_mean="mean", rating_count="count").reset_index()
+    fans = fans.rename(columns={"tmdbId": "tmdb_id"})
+    table = votes[["tmdb_id", "score"]].merge(fans, on="tmdb_id", how="left")
+    table["rating_count"] = table["rating_count"].astype("Int64")
+    return table.sort_values(["score", "tmdb_id"], ascending=[False, True], kind="stable").reset_index(drop=True)
 
 
 def build_matrix(ratings: pd.DataFrame) -> dict:
@@ -97,10 +108,10 @@ def build_matrix(ratings: pd.DataFrame) -> dict:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    catalog = pd.read_parquet(paths.ARTIFACTS_DIR / paths.CATALOG_FILE, columns=["tmdb_id"])
+    catalog = pd.read_parquet(paths.ARTIFACTS_DIR / paths.CATALOG_FILE, columns=["tmdb_id", "vote_average", "vote_count"])
     ratings = load_ratings(set(catalog["tmdb_id"].tolist()))
 
-    popularity = build_popularity(ratings)
+    popularity = build_popularity(catalog, ratings)
     popularity.to_parquet(paths.ARTIFACTS_DIR / paths.POPULARITY_FILE, index=False)
 
     arrays = build_matrix(ratings)
@@ -109,13 +120,13 @@ def main() -> None:
     update_manifest(
         "collaborative",
         {
-            "source": "MovieLens ml-latest (ratings.csv, links.csv)",
+            "source": "MovieLens 32M (ratings.csv, links.csv; ratings up to Oct 2023)",
             "min_user_ratings": MIN_USER_RATINGS,
             "min_movie_ratings": MIN_MOVIE_RATINGS,
             "movies": int(arrays["shape"][0]),
             "users": int(arrays["shape"][1]),
             "ratings": int(len(arrays["data"])),
-            "popularity_min_votes": POPULARITY_MIN_VOTES,
+            "popularity": f"weighted TMDB vote average, m={POPULARITY_MIN_VOTES}",
         },
     )
     log.info("Wrote %s and %s", paths.RATINGS_MATRIX_FILE, paths.POPULARITY_FILE)

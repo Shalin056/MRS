@@ -9,12 +9,25 @@ from pathlib import Path
 from pipeline.paths import ARTIFACTS_DIR
 
 
-def _float(name: str, default: float) -> float:
-    return float(os.getenv(name, default))
+def _number(name: str, default, kind, low, high):
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        value = kind(raw)
+    except ValueError:
+        raise ValueError(f"Setting {name}={raw!r} is not a valid {kind.__name__}.") from None
+    if not low <= value <= high:
+        raise ValueError(f"Setting {name}={value} must be between {low} and {high}.")
+    return value
 
 
-def _int(name: str, default: int) -> int:
-    return int(os.getenv(name, default))
+def _float(name: str, default: float, low: float = 0.0, high: float = 1.0) -> float:
+    return _number(name, default, float, low, high)
+
+
+def _int(name: str, default: int, low: int = 1, high: int = 1_000_000) -> int:
+    return _number(name, default, int, low, high)
 
 
 @dataclass(frozen=True)
@@ -29,6 +42,8 @@ class Settings:
     max_page_size: int
     # Size of the in-process LRU cache of computed recommendation lists.
     cache_size: int
+    # Where poster/backdrop images are served from (TMDB's image CDN).
+    image_base_url: str
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -40,4 +55,5 @@ class Settings:
             default_page_size=_int("DEFAULT_PAGE_SIZE", 10),
             max_page_size=_int("MAX_PAGE_SIZE", 50),
             cache_size=_int("RECOMMENDATION_CACHE_SIZE", 2048),
+            image_base_url=os.getenv("TMDB_IMAGE_BASE_URL", "https://image.tmdb.org/t/p").rstrip("/"),
         )

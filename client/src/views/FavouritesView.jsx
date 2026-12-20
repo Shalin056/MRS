@@ -12,10 +12,18 @@ const EXAMPLE = [
   { tmdb_id: 9806, title: 'The Incredibles' },
 ];
 
-function loadSaved() {
+const isValid = (m) =>
+  m && Number.isInteger(m.tmdb_id) && m.tmdb_id > 0 && typeof m.title === 'string' && m.title.trim() !== '';
+
+/** The saved list, ignoring anything broken (edited by hand, old format...). */
+export function loadSaved(storage = globalThis.localStorage) {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    return Array.isArray(saved) ? saved.slice(0, MAX_FAVOURITES) : [];
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY));
+    if (!Array.isArray(saved)) return [];
+    const seen = new Set();
+    return saved
+      .filter((m) => isValid(m) && !seen.has(m.tmdb_id) && seen.add(m.tmdb_id))
+      .slice(0, MAX_FAVOURITES);
   } catch {
     return [];
   }
@@ -34,7 +42,8 @@ function joinTitles(movies) {
  * remembered in this browser only.
  */
 export function FavouritesView({ onShowDetails, onSelectMovie }) {
-  const [favourites, setFavourites] = useState(loadSaved);
+  const [favourites, setFavourites] = useState(() => loadSaved());
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
     try {
@@ -44,13 +53,30 @@ export function FavouritesView({ onShowDetails, onSelectMovie }) {
     }
   }, [favourites]);
 
-  const add = (movie) =>
-    setFavourites((list) =>
-      list.some((m) => m.tmdb_id === movie.tmdb_id) || list.length >= MAX_FAVOURITES
-        ? list
-        : [...list, { tmdb_id: movie.tmdb_id, title: movie.title }],
-    );
-  const remove = (id) => setFavourites((list) => list.filter((m) => m.tmdb_id !== id));
+  const add = (movie) => {
+    if (favourites.some((m) => m.tmdb_id === movie.tmdb_id)) {
+      setMessage(`${movie.title} is already in your list.`);
+      return;
+    }
+    setMessage('');
+    setFavourites((list) => (list.length >= MAX_FAVOURITES ? list : [...list, { tmdb_id: movie.tmdb_id, title: movie.title }]));
+  };
+  const remove = (id) => {
+    setMessage('');
+    setFavourites((list) => list.filter((m) => m.tmdb_id !== id));
+  };
+
+  // A saved movie can disappear when the movie data is refreshed. The server
+  // skips such ids and lists them; drop them here and say so.
+  const load = async (page, signal) => {
+    const data = await api.forMovies(favourites.map((m) => m.tmdb_id), page, { signal });
+    if (data.ignored_ids?.length) {
+      const gone = favourites.filter((m) => data.ignored_ids.includes(m.tmdb_id));
+      setMessage(`${gone.map((m) => m.title).join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer available, so we removed ${gone.length === 1 ? 'it' : 'them'}.`);
+      setFavourites((list) => list.filter((m) => !data.ignored_ids.includes(m.tmdb_id)));
+    }
+    return data;
+  };
   const full = favourites.length >= MAX_FAVOURITES;
 
   return (
@@ -61,6 +87,7 @@ export function FavouritesView({ onShowDetails, onSelectMovie }) {
       ) : (
         <SearchBox onSelect={add} keepText={false} buttonLabel="Add" label="Add a movie you love" placeholder="Add a movie you love, e.g. Titanic" />
       )}
+      {message && <p className="notice" role="status">{message}</p>}
 
       {favourites.length > 0 ? (
         <>
@@ -72,12 +99,17 @@ export function FavouritesView({ onShowDetails, onSelectMovie }) {
               </li>
             ))}
           </ul>
-          <button type="button" className="link" onClick={() => setFavourites([])}>Start over</button>
+          <button type="button" className="link" onClick={() => { setMessage(''); setFavourites([]); }}>Start over</button>
 
           <ResultsSection
             key={favourites.map((m) => m.tmdb_id).join(',')}
             title={`Because you love ${joinTitles(favourites)}`}
-            load={(page, signal) => api.forMovies(favourites.map((m) => m.tmdb_id), page, { signal })}
+            load={load}
+            errorAction={(error) =>
+              error.code === 'MOVIE_NOT_FOUND' && (
+                <button type="button" className="btn" onClick={() => setFavourites([])}>Start a new list</button>
+              )
+            }
             onShowDetails={onShowDetails}
             onFindSimilar={onSelectMovie}
           />

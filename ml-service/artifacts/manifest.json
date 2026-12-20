@@ -1,19 +1,39 @@
 {
   "content": {
-    "source": "TMDB 5000 (tmdb_5000_movies.csv + tmdb_5000_credits.csv)",
-    "movies": 4800,
+    "source": "TMDB API snapshot (data/raw/tmdb/movies.jsonl)",
+    "snapshot": {
+      "source": "TMDB API (https://www.themoviedb.org/)",
+      "fetched_on": "2026-12-19",
+      "movies_listed": 10424,
+      "failed": 0,
+      "selection": {
+        "top_by_votes": {
+          "pages": 500,
+          "min_votes": 100
+        },
+        "per_year": {
+          "from": 2015,
+          "to": 2026,
+          "pages": 15,
+          "min_votes": 30
+        }
+      }
+    },
+    "movies": 10287,
+    "newest_year": 2026,
     "features": 5000,
-    "vectorizer": "CountVectorizer(max_features=5000, stop_words='english') on stemmed tags",
-    "built_at": "2026-12-20T02:30:41+00:00"
+    "vectorizer": "TfidfVectorizer(max_features=5000, stop_words='english', sublinear_tf=True) on stemmed tags",
+    "min_runtime_minutes": 40,
+    "built_at": "2026-12-20T04:26:18+00:00"
   },
   "collaborative": {
-    "source": "MovieLens ml-latest (ratings.csv, links.csv)",
+    "source": "MovieLens 32M (ratings.csv, links.csv; ratings up to Oct 2023)",
     "min_user_ratings": 500,
     "min_movie_ratings": 50,
-    "movies": 3948,
-    "users": 6155,
-    "ratings": 4696490,
-    "popularity_min_votes": 250,
-    "built_at": "2026-12-20T02:27:46+00:00"
+    "movies": 7658,
+    "users": 10773,
+    "ratings": 9298431,
+    "popularity": "weighted TMDB vote average, m=1000",
+    "built_at": "2026-12-20T04:26:36+00:00"
   }
 }

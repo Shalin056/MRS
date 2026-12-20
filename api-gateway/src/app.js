@@ -1,5 +1,5 @@
-// Express application factory. Dependencies (ML client, poster service,
-// logger) are injected so tests can swap them for fakes.
+// Express application factory. Dependencies (ML client, logger) are injected
+// so tests can swap them for fakes.
 import { randomUUID } from 'node:crypto';
 import compression from 'compression';
 import cors from 'cors';
@@ -11,7 +11,7 @@ import { notFound } from './lib/errors.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { createV1Router } from './routes/v1.js';
 
-export function createApp({ config, ml, posters, logger }) {
+export function createApp({ config, ml, logger }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // behind nginx / a load balancer in Docker
@@ -36,7 +36,7 @@ export function createApp({ config, ml, posters, logger }) {
   app.get('/health', async (req, res) => {
     try {
       const upstream = await ml.get('/health', { requestId: req.id, useCache: false });
-      res.json({ status: 'ok', gateway: 'ok', ml_service: upstream, posters: posters.enabled ? 'enabled' : 'disabled' });
+      res.json({ status: 'ok', gateway: 'ok', ml_service: upstream });
     } catch (err) {
       res.status(503).json({ status: 'degraded', gateway: 'ok', ml_service: err.code ?? 'unreachable' });
     }
@@ -53,7 +53,7 @@ export function createApp({ config, ml, posters, logger }) {
         res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests, slow down a little.' } }),
     }),
   );
-  app.use('/api/v1', createV1Router({ ml, posters }));
+  app.use('/api/v1', createV1Router({ ml }));
 
   app.use((_req, _res, next) => next(notFound()));
   app.use(errorHandler);

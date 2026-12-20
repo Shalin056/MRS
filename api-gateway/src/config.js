@@ -23,17 +23,9 @@ export function loadConfig(env = process.env) {
       baseUrl: env.ML_SERVICE_URL ?? 'http://localhost:8000',
       timeoutMs: int('ML_TIMEOUT_MS', 5000),
     },
-    tmdb: {
-      apiKey: env.TMDB_API_KEY ?? '',
-      baseUrl: env.TMDB_BASE_URL ?? 'https://api.themoviedb.org/3',
-      imageBaseUrl: env.TMDB_IMAGE_BASE_URL ?? 'https://image.tmdb.org/t/p',
-      timeoutMs: int('TMDB_TIMEOUT_MS', 3000),
-      concurrency: int('TMDB_CONCURRENCY', 8),
-    },
     cache: {
       responseTtlMs: int('CACHE_TTL_SECONDS', 600) * 1000,
       responseMaxEntries: int('CACHE_MAX_ENTRIES', 1000),
-      posterTtlMs: int('POSTER_CACHE_TTL_SECONDS', 86400) * 1000,
     },
     rateLimit: {
       windowMs: int('RATE_LIMIT_WINDOW_SECONDS', 60) * 1000,

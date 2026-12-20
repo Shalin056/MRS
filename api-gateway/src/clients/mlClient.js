@@ -28,7 +28,7 @@ export function createMlClient({ baseUrl, timeoutMs, cacheTtlMs, cacheMaxEntries
     }
 
     const body = await response.json().catch(() => null);
-    if (response.ok) return body;
+    if (response.ok && body !== null) return body;
     if (response.status < 500 && body?.error) {
       throw new HttpError(response.status, body.error.code, body.error.message, body.error.details);
     }

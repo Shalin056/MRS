@@ -15,9 +15,11 @@ from ..errors import MovieNotFound
 
 def normalize_title(text: str) -> str:
     """Lower-case, strip accents, punctuation -> space: 'Amélie!' -> 'amelie',
-    'WALL·E' and 'Wall-E' -> 'wall e'."""
+    'WALL·E' and 'Wall-E' -> 'wall e'. Letters of every script are kept, so
+    '千と千尋の神隠し' stays searchable."""
+    text = unicodedata.normalize("NFKC", text)
     text = "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
-    text = re.sub(r"[^a-z0-9 ]+", " ", text.lower())
+    text = re.sub(r"[\W_]+", " ", text.casefold())
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -33,18 +35,32 @@ def _clean(value):
 
 
 class Catalog:
-    def __init__(self, frame: pd.DataFrame, popularity: pd.DataFrame | None = None):
+    def __init__(
+        self,
+        frame: pd.DataFrame,
+        popularity: pd.DataFrame | None = None,
+        image_base_url: str = "https://image.tmdb.org/t/p",
+    ):
         self.frame = frame.reset_index(drop=True)
+        self._image_base = image_base_url.rstrip("/")
         self.ids = self.frame["tmdb_id"].to_numpy()
         self._row_by_id = {int(tmdb_id): i for i, tmdb_id in enumerate(self.ids)}
         self._norm_titles = self.frame["title"].map(normalize_title).tolist()
+        # Also match the original-language title ("Le Fabuleux Destin d'Amélie
+        # Poulain", "千と千尋の神隠し"); empty when it equals the English title.
+        originals = self.frame["original_title"] if "original_title" in self.frame else pd.Series([""] * len(self.frame))
+        self._norm_originals = [
+            "" if (o := normalize_title(str(t or ""))) == n else o for t, n in zip(originals, self._norm_titles)
+        ]
         # Popularity (vote count) breaks ties in search, so 'Avatar' beats obscure matches.
         self._popularity = self.frame["vote_count"].fillna(0).astype(float).to_numpy()
 
         self._ratings = {}
         if popularity is not None:
             for row in popularity.itertuples(index=False):
-                self._ratings[int(row.tmdb_id)] = (float(row.rating_mean), int(row.rating_count))
+                count = _clean(row.rating_count)
+                if count:  # movies newer than MovieLens have no fan ratings
+                    self._ratings[int(row.tmdb_id)] = (float(row.rating_mean), int(count))
 
         self.genres = sorted({g for genres in self.frame["genres"] for g in genres})
 
@@ -61,6 +77,10 @@ class Catalog:
     def has(self, tmdb_id: int) -> bool:
         return int(tmdb_id) in self._row_by_id
 
+    def _image(self, size: str, path) -> str | None:
+        path = _clean(path)
+        return f"{self._image_base}/{size}{path}" if path else None
+
     def summary(self, row: int) -> dict:
         r = self.frame.iloc[row]
         return {
@@ -69,6 +89,7 @@ class Catalog:
             "release_year": _clean(r["release_year"]),
             "genres": list(r["genres"]),
             "vote_average": _clean(r["vote_average"]),
+            "poster_url": self._image("w500", r.get("poster_path")),
         }
 
     def details(self, tmdb_id: int) -> dict:
@@ -90,6 +111,7 @@ class Catalog:
             "vote_count": _clean(r["vote_count"]),
             "rating_mean": round(rating_mean, 2) if rating_mean is not None else None,
             "rating_count": rating_count,
+            "backdrop_url": self._image("w1280", r.get("backdrop_path")),
         }
 
     # ---- search ---------------------------------------------------------
@@ -103,19 +125,24 @@ class Catalog:
         if not q:
             return [], []
 
-        scored: list[tuple[int, float, int]] = []
-        for row, title in enumerate(self._norm_titles):
+        def rank_of(title: str) -> int | None:
+            if not title:
+                return None
             if title == q:
-                rank = 0
-            elif title.startswith(q):
-                rank = 1
-            elif f" {q}" in f" {title}":
-                rank = 2
-            elif q in title:
-                rank = 3
-            else:
-                continue
-            scored.append((rank, -self._popularity[row], row))
+                return 0
+            if title.startswith(q):
+                return 1
+            if f" {q}" in f" {title}":
+                return 2
+            if q in title:
+                return 3
+            return None
+
+        scored: list[tuple[int, float, int]] = []
+        for row, (title, original) in enumerate(zip(self._norm_titles, self._norm_originals)):
+            ranks = [r for r in (rank_of(title), rank_of(original)) if r is not None]
+            if ranks:
+                scored.append((min(ranks), -self._popularity[row], row))
 
         scored.sort()
         rows = [row for _, _, row in scored[:limit]]

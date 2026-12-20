@@ -7,7 +7,7 @@ REPO_DIR = SERVICE_DIR.parent
 
 RAW_DIR = REPO_DIR / "data" / "raw"
 TMDB_DIR = RAW_DIR / "tmdb"
-MOVIELENS_DIR = RAW_DIR / "movielens"
+MOVIELENS_DIR = RAW_DIR / "ml-32m"  # MovieLens 32M benchmark (May 2024, frozen)
 
 ARTIFACTS_DIR = SERVICE_DIR / "artifacts"
 

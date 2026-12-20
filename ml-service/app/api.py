@@ -94,10 +94,13 @@ def for_favourite_movies(
 ):
     tmdb_ids = [int(i) for i in ids.split(",")]
     page, size = _page_params(request, page, page_size)
-    rec = engine.for_movies(tmdb_ids)
+    rec, ignored = engine.for_movies(tmdb_ids)
     results, meta = _paginate(engine, rec.ranked, page, size)
-    sources = [engine.catalog.summary(engine.catalog.row_of(t)) for t in dict.fromkeys(tmdb_ids)]
-    return {"strategy": "favourites", "sources": sources, "fallback": rec.fallback, "results": results, "pagination": meta}
+    sources = [engine.catalog.summary(engine.catalog.row_of(t)) for t in dict.fromkeys(tmdb_ids) if t not in ignored]
+    return {
+        "strategy": "favourites", "sources": sources, "ignored_ids": ignored,
+        "fallback": rec.fallback, "results": results, "pagination": meta,
+    }
 
 
 @router.get(

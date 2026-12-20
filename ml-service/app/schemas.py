@@ -24,6 +24,7 @@ class MovieSummary(BaseModel):
     release_year: int | None = None
     genres: list[str] = []
     vote_average: float | None = None
+    poster_url: str | None = Field(None, description="Poster image (TMDB, 500 px wide), or null if there is none")
 
 
 class MovieDetails(MovieSummary):
@@ -39,6 +40,7 @@ class MovieDetails(MovieSummary):
     vote_count: int | None = None
     rating_mean: float | None = Field(None, description="Mean MovieLens rating (0.5-5)")
     rating_count: int | None = Field(None, description="Number of MovieLens ratings")
+    backdrop_url: str | None = Field(None, description="Wide background image (TMDB, 1280 px), or null")
 
 
 class ScoredMovie(MovieSummary):
@@ -56,6 +58,7 @@ class RecommendationResponse(BaseModel):
     strategy: str
     source: MovieSummary | None = None
     sources: list[MovieSummary] = Field([], description="The favourite movies, for /recommendations/for-movies")
+    ignored_ids: list[int] = Field([], description="Favourite ids that are not in the catalog and were skipped")
     fallback: str | None = Field(None, description="Set when a different strategy had to be used")
     results: list[ScoredMovie]
     pagination: Page

@@ -56,6 +56,7 @@ export function SearchBox({ onSelect, placeholder = 'Type a movie you like, e.g.
         aria-controls={listId}
         aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
         autoComplete="off"
+        maxLength={100}
         value={text}
         onChange={(e) => {
           setText(e.target.value);

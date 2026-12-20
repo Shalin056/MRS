@@ -8,7 +8,7 @@ def titles(body):
 def test_health(client):
     body = client.get("/health").json()
     assert body["status"] == "ok"
-    assert body["models"]["content"]["movies"] > 4000
+    assert body["models"]["content"]["movies"] > 9000
 
 
 def test_search_is_case_insensitive_and_partial(client):
@@ -108,7 +108,7 @@ def test_recommendations_from_favourite_movies(client):
 def test_favourites_validation(client):
     assert client.get("/recommendations/for-movies", params={"ids": "1,abc"}).status_code == 422
     assert client.get("/recommendations/for-movies", params={"ids": ",".join(["862"] * 11)}).status_code == 422
-    r = client.get("/recommendations/for-movies", params={"ids": "862,1"})
+    r = client.get("/recommendations/for-movies", params={"ids": "2147483000,2147483001"})  # none known
     assert r.status_code == 404 and r.json()["error"]["code"] == "MOVIE_NOT_FOUND"
 
 

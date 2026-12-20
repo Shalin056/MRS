@@ -14,11 +14,12 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
+from scipy.stats import rankdata
 
 from pipeline import paths
 
 from ..config import Settings
-from ..errors import NotEnoughRatings
+from ..errors import MovieNotFound, NotEnoughRatings
 from ..schemas import Strategy
 from .catalog import Catalog
 from .collaborative import CollaborativeRecommender
@@ -66,9 +67,16 @@ class RecommendationEngine:
     @classmethod
     def from_artifacts(cls, settings: Settings) -> "RecommendationEngine":
         d = settings.artifacts_dir
+        needed = [paths.CATALOG_FILE, paths.CONTENT_VECTORS_FILE, paths.RATINGS_MATRIX_FILE, paths.POPULARITY_FILE]
+        missing = [name for name in needed if not (d / name).exists()]
+        if missing:
+            raise RuntimeError(
+                f"Model files missing in {d}: {', '.join(missing)}. "
+                "Rebuild them with `python -m pipeline.build_all` (see data/README.md)."
+            )
         log.info("Loading artifacts from %s", d)
         popularity = pd.read_parquet(d / paths.POPULARITY_FILE)
-        catalog = Catalog(pd.read_parquet(d / paths.CATALOG_FILE), popularity)
+        catalog = Catalog(pd.read_parquet(d / paths.CATALOG_FILE), popularity, settings.image_base_url)
         content = ContentRecommender(sp.load_npz(d / paths.CONTENT_VECTORS_FILE))
         collab = CollaborativeRecommender.load(d / paths.RATINGS_MATRIX_FILE)
         log.info(
@@ -97,8 +105,10 @@ class RecommendationEngine:
         (sequels score near 1.0 on content). Blending ranks instead of raw
         scores gives each method an equal say, so neither drowns out the other.
         """
-        ranks = np.empty(len(scores), dtype=np.float64)
-        ranks[np.argsort(scores, kind="stable")] = np.arange(len(scores))
+        # Equal scores share their average rank. Without this, a movie with no
+        # usable words (all content scores 0) would get arbitrary, row-order
+        # ranks that look like real preferences in the blend.
+        ranks = rankdata(scores, method="average") - 1
         return ranks / max(len(scores) - 1, 1)
 
     def _blend(self, content: np.ndarray, collab: np.ndarray) -> np.ndarray:
@@ -133,7 +143,7 @@ class RecommendationEngine:
     def similar(self, strategy: Strategy, tmdb_id: int) -> Recommendation:
         return self._similar(strategy, int(tmdb_id))
 
-    def _for_movies_uncached(self, tmdb_ids: tuple[int, ...]) -> Recommendation:
+    def _for_movies_uncached(self, tmdb_ids: tuple[int, ...]) -> Recommendation:  # ids all in catalog
         """Recommendations for someone who loves *all* of these movies.
 
         Average each favourite's percentile ranks: content similarity for
@@ -154,9 +164,20 @@ class RecommendationEngine:
         scores[rows] = -np.inf  # don't recommend the favourites themselves
         return Recommendation(self._top(scores), fallback=None if rated else "content")
 
-    def for_movies(self, tmdb_ids: list[int]) -> Recommendation:
+    def for_movies(self, tmdb_ids: list[int]) -> tuple[Recommendation, list[int]]:
+        """Returns (recommendation, ids that were skipped as unknown).
+
+        Unknown ids are skipped rather than failing the whole request: a list
+        saved in someone's browser can name a movie that a later data refresh
+        dropped. If *none* of the ids is known, MovieNotFound is raised.
+        """
+        unique = list(dict.fromkeys(int(t) for t in tmdb_ids))
+        known = [t for t in unique if self.catalog.has(t)]
+        ignored = [t for t in unique if not self.catalog.has(t)]
+        if not known:
+            raise MovieNotFound(unique[0])
         # Order and duplicates don't change the answer, so normalise the cache key.
-        return self._for_movies(tuple(sorted({int(t) for t in tmdb_ids})))
+        return self._for_movies(tuple(sorted(known))), ignored
 
     def _for_user_uncached(self, user_id: int) -> Recommendation:
         if not self.collab.has_user(user_id):
@@ -164,7 +185,12 @@ class RecommendationEngine:
             return Recommendation(self.popular(), fallback="popular")
         scores = np.full(len(self.catalog), -np.inf)
         scores[self._collab_to_catalog] = self.collab.user_scores(user_id)
-        return Recommendation(self._top(scores))
+        ranked = self._top(scores)
+        if not ranked:
+            # e.g. someone who gave every movie the same rating: no likes or
+            # dislikes to learn from, so every score is 0.
+            return Recommendation(self.popular(), fallback="popular")
+        return Recommendation(ranked)
 
     def for_user(self, user_id: int) -> Recommendation:
         return self._for_user(int(user_id))
