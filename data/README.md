@@ -53,4 +53,4 @@ python -m pipeline.build_all    # steps 1-3: rebuild every model file
 because it needs the internet and a key).
 
 What each step does, and why, is explained at the top of each pipeline file and
-in the [handbook](../docs/HANDBOOK.md).
+in the [README](../README.md#7-the-data).

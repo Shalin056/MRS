@@ -33,7 +33,7 @@ Methods compared, all through the service's own code (RecommendationEngine):
   Most rated           the films most people rated (a classic, hard-to-beat baseline)
   Random               the expected score of picking 10 films at random
 
-An honest caveat, also in the handbook: a suggestion only counts as a hit if
+An honest caveat, also in the README: a suggestion only counts as a hit if
 the person happened to rate it. Films they never rated (including every film
 newer than the ratings, October 2023) can only count as misses, so the scores
 understate every method, and "Similar story & cast", which often suggests

@@ -2,7 +2,7 @@
 
 The guard runs a small version (150 people) on the real models, so a change
 that quietly makes recommendations worse fails CI. Thresholds sit well below
-the full run's results (docs/HANDBOOK.md, "Measuring quality") to allow for
+the full run's results (README.md, "How good are the suggestions?") to allow for
 sampling noise.
 """
 

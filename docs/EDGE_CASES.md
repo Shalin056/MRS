@@ -248,13 +248,13 @@ Being honest about what is *not* covered:
    Enter again to pick the top match.
 5. **Caches and rate limits live in memory.** They reset when the gateway
    restarts, and several copies of the gateway wouldn't share them (a shared
-   store such as Redis would be needed; see the handbook, "Scaling").
+   store such as Redis would be needed; see the README, "If it had to grow").
 6. **Favourites are stored per browser.** They don't follow you to another
    device; there are no accounts.
 7. **Lists stop at 100 results** (10 pages of 10). That's a deliberate limit.
 8. **Huge request headers** (over 16 KB) are refused by Node.js itself, with
    a plain-text 431 rather than our JSON error shape.
 9. **The memoir doesn't use the movie links yet.** Personal picks (68.2%
-   precision@10, see the handbook §28) beat the memoir's method (45.6%), but
+   precision@10, see the README, section 16) beat the memoir's method (45.6%), but
    gave less sensible lists from only a few movies. Mixing the two is the
    next step.

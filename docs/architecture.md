@@ -1,8 +1,8 @@
 # Architecture
 
 The design of MRS for developers, in brief. Every point here is explained
-step by step, with examples, in the [Handbook](HANDBOOK.md); setup is in the
-[README](../README.md), endpoints in [api.md](api.md), and unusual situations
+step by step, with examples, in the [README](../README.md), which also says
+how to run it; endpoints in [api.md](api.md), and unusual situations
 in [EDGE_CASES.md](EDGE_CASES.md).
 
 ## Overview
