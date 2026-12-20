@@ -1,0 +1,19 @@
+{
+  "content": {
+    "source": "TMDB 5000 (tmdb_5000_movies.csv + tmdb_5000_credits.csv)",
+    "movies": 4800,
+    "features": 5000,
+    "vectorizer": "CountVectorizer(max_features=5000, stop_words='english') on stemmed tags",
+    "built_at": "2026-12-20T02:30:41+00:00"
+  },
+  "collaborative": {
+    "source": "MovieLens ml-latest (ratings.csv, links.csv)",
+    "min_user_ratings": 500,
+    "min_movie_ratings": 50,
+    "movies": 3948,
+    "users": 6155,
+    "ratings": 4696490,
+    "popularity_min_votes": 250,
+    "built_at": "2026-12-20T02:27:46+00:00"
+  }
+}

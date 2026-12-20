@@ -1,0 +1,36 @@
+# Run the whole system:  docker compose up --build   ->  http://localhost:8080
+services:
+  ml-service:
+    build: ./ml-service
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      HYBRID_CONTENT_WEIGHT: ${HYBRID_CONTENT_WEIGHT:-0.5}
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  api-gateway:
+    build: ./api-gateway
+    environment:
+      NODE_ENV: production
+      ML_SERVICE_URL: http://ml-service:8000
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      CORS_ORIGINS: http://localhost:8080
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-600}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-120}
+    expose:
+      - "4000"
+    depends_on:
+      ml-service:
+        condition: service_healthy
+    restart: unless-stopped
+
+  client:
+    build: ./client
+    ports:
+      - "8080:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    restart: unless-stopped

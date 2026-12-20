@@ -1,0 +1,9 @@
+# Normalise text files to LF in the repo (Dockerfiles, nginx.conf and scripts
+# run in Linux containers / CI).
+* text=auto eol=lf
+
+*.parquet binary
+*.npz binary
+*.ipynb text eol=lf
+*.png binary
+*.jpg binary

@@ -1,0 +1,21 @@
+{
+  "name": "mrs",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Movie Recommendation System: content-based, collaborative and hybrid recommendations.",
+  "scripts": {
+    "setup": "npm install && npm --prefix api-gateway install && npm --prefix client install && pip install -r ml-service/requirements-dev.txt",
+    "dev": "concurrently -k -n ml,api,web -c green,yellow,cyan \"npm:dev:ml\" \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:ml": "cd ml-service && python -m uvicorn app.main:app --port 8000 --reload --no-access-log",
+    "dev:api": "npm --prefix api-gateway run dev",
+    "dev:web": "npm --prefix client run dev",
+    "test": "npm run test:ml && npm run test:api && npm run test:web",
+    "test:ml": "cd ml-service && python -m pytest",
+    "test:api": "npm --prefix api-gateway test",
+    "test:web": "npm --prefix client test",
+    "build:data": "cd ml-service && python -m pipeline.build_all"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

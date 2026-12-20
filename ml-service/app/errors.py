@@ -1,0 +1,75 @@
+"""Domain errors and their mapping to HTTP responses.
+
+Every error response has the same shape:
+    {"error": {"code": "MOVIE_NOT_FOUND", "message": "..."}}
+"""
+
+from __future__ import annotations
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+
+class AppError(Exception):
+    status_code = 400
+    code = "BAD_REQUEST"
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+class MovieNotFound(AppError):
+    status_code = 404
+    code = "MOVIE_NOT_FOUND"
+
+    def __init__(self, tmdb_id: int):
+        super().__init__(f"No movie with id {tmdb_id} in the catalog.")
+
+
+class NotEnoughRatings(AppError):
+    """The movie exists but the collaborative model has no ratings for it."""
+
+    status_code = 404
+    code = "NOT_ENOUGH_RATINGS"
+
+    def __init__(self, title: str):
+        super().__init__(
+            f"'{title}' does not have enough user ratings for collaborative filtering. "
+            "Try the content-based or hybrid recommendations instead."
+        )
+
+
+class UserNotFound(AppError):
+    status_code = 404
+    code = "USER_NOT_FOUND"
+
+    def __init__(self, user_id: int):
+        super().__init__(f"User {user_id} is not in the MovieLens ratings data.")
+
+
+class UnknownGenre(AppError):
+    status_code = 400
+    code = "UNKNOWN_GENRE"
+
+    def __init__(self, genre: str):
+        super().__init__(f"Unknown genre '{genre}'.")
+
+
+def _body(code: str, message: str, details=None) -> dict:
+    error = {"code": code, "message": message}
+    if details:
+        error["details"] = details
+    return {"error": error}
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(AppError)
+    async def _app_error(_: Request, exc: AppError):
+        return JSONResponse(status_code=exc.status_code, content=_body(exc.code, exc.message))
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(_: Request, exc: RequestValidationError):
+        details = [{"field": ".".join(str(p) for p in e["loc"][1:]), "message": e["msg"]} for e in exc.errors()]
+        return JSONResponse(status_code=422, content=_body("VALIDATION_ERROR", "Invalid request.", details))

@@ -1,0 +1,153 @@
+"""RecommendationEngine: one facade over the catalog and all strategies.
+
+Each strategy produces a ranked list of (catalog row, score) of length
+`max_results`; the API pages through it. Ranked lists are memoised in an LRU
+cache, so paging through results or repeating a popular query costs nothing.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from functools import lru_cache
+
+import numpy as np
+import pandas as pd
+import scipy.sparse as sp
+
+from pipeline import paths
+
+from ..config import Settings
+from ..errors import NotEnoughRatings
+from ..schemas import Strategy
+from .catalog import Catalog
+from .collaborative import CollaborativeRecommender
+from .content import ContentRecommender
+
+log = logging.getLogger("mrs.engine")
+
+Ranked = list[tuple[int, float]]  # (catalog row, score)
+
+
+@dataclass
+class Recommendation:
+    ranked: Ranked
+    source_row: int | None = None
+    fallback: str | None = None
+
+
+class RecommendationEngine:
+    def __init__(
+        self,
+        catalog: Catalog,
+        content: ContentRecommender,
+        collaborative: CollaborativeRecommender,
+        popularity: pd.DataFrame,
+        settings: Settings,
+    ):
+        self.catalog = catalog
+        self.content = content
+        self.collab = collaborative
+        self.settings = settings
+
+        # Map collaborative model rows -> catalog rows once.
+        self._collab_to_catalog = np.array([catalog.row_of(t) for t in collaborative.item_tmdb_ids])
+
+        pop = popularity[popularity["tmdb_id"].map(catalog.has)]
+        self._popular_rows = np.array([catalog.row_of(t) for t in pop["tmdb_id"]])
+        self._popular_scores = pop["score"].to_numpy()
+
+        # Per-instance memoisation of the expensive ranking step.
+        self._similar = lru_cache(maxsize=settings.cache_size)(self._similar_uncached)
+        self._for_user = lru_cache(maxsize=settings.cache_size)(self._for_user_uncached)
+
+    # ---- construction --------------------------------------------------
+    @classmethod
+    def from_artifacts(cls, settings: Settings) -> "RecommendationEngine":
+        d = settings.artifacts_dir
+        log.info("Loading artifacts from %s", d)
+        popularity = pd.read_parquet(d / paths.POPULARITY_FILE)
+        catalog = Catalog(pd.read_parquet(d / paths.CATALOG_FILE), popularity)
+        content = ContentRecommender(sp.load_npz(d / paths.CONTENT_VECTORS_FILE))
+        collab = CollaborativeRecommender.load(d / paths.RATINGS_MATRIX_FILE)
+        log.info(
+            "Loaded %d movies (content), %d movies x %d users (collaborative)",
+            len(catalog), collab.n_items, collab.n_users,
+        )
+        return cls(catalog, content, collab, popularity, settings)
+
+    # ---- helpers -------------------------------------------------------
+    def _top(self, scores: np.ndarray, exclude: int | None = None) -> Ranked:
+        """Indices of the best `max_results` scores, best first."""
+        scores = scores.astype(np.float64, copy=True)
+        if exclude is not None:
+            scores[exclude] = -np.inf
+        k = min(self.settings.max_results, len(scores))
+        top = np.argpartition(-scores, k - 1)[:k]
+        top = top[np.argsort(-scores[top], kind="stable")]
+        return [(int(i), round(float(scores[i]), 4)) for i in top if np.isfinite(scores[i]) and scores[i] > 0]
+
+    def _collab_in_catalog_order(self, tmdb_id: int) -> np.ndarray:
+        scores = np.zeros(len(self.catalog), dtype=np.float64)
+        scores[self._collab_to_catalog] = self.collab.item_similarities(tmdb_id)
+        return scores
+
+    # ---- strategies ----------------------------------------------------
+    def _similar_uncached(self, strategy: Strategy, tmdb_id: int) -> Recommendation:
+        row = self.catalog.row_of(tmdb_id)  # raises MovieNotFound
+
+        if strategy is Strategy.content:
+            return Recommendation(self._top(self.content.similarities(row), exclude=row), row)
+
+        if strategy is Strategy.collaborative:
+            if not self.collab.has_item(tmdb_id):
+                raise NotEnoughRatings(self.catalog.frame.iloc[row]["title"])
+            return Recommendation(self._top(self._collab_in_catalog_order(tmdb_id), exclude=row), row)
+
+        # Hybrid: weighted blend; falls back to pure content when the movie
+        # has no ratings (the collaborative "cold start" problem).
+        content = self.content.similarities(row)
+        if not self.collab.has_item(tmdb_id):
+            return Recommendation(self._top(content, exclude=row), row, fallback="content")
+        w = self.settings.hybrid_content_weight
+        blended = w * content + (1 - w) * self._collab_in_catalog_order(tmdb_id)
+        return Recommendation(self._top(blended, exclude=row), row)
+
+    def similar(self, strategy: Strategy, tmdb_id: int) -> Recommendation:
+        return self._similar(strategy, int(tmdb_id))
+
+    def _for_user_uncached(self, user_id: int) -> Recommendation:
+        if not self.collab.has_user(user_id):
+            # New/unknown user: nothing to personalise on, so show what is popular.
+            return Recommendation(self.popular(), fallback="popular")
+        scores = np.full(len(self.catalog), -np.inf)
+        scores[self._collab_to_catalog] = self.collab.user_scores(user_id)
+        return Recommendation(self._top(scores))
+
+    def for_user(self, user_id: int) -> Recommendation:
+        return self._for_user(int(user_id))
+
+    def popular(self, genre: str | None = None) -> Ranked:
+        rows, scores = self._popular_rows, self._popular_scores
+        if genre:
+            wanted = genre.lower()
+            genres = self.catalog.frame["genres"]
+            mask = np.array([any(g.lower() == wanted for g in genres.iloc[r]) for r in rows], dtype=bool)
+            rows, scores = rows[mask], scores[mask]
+        n = self.settings.max_results
+        return [(int(r), round(float(s), 4)) for r, s in zip(rows[:n], scores[:n])]
+
+    def user_profile(self, user_id: int, limit: int = 10) -> dict | None:
+        if not self.collab.has_user(user_id):
+            return None
+        rows, stars = self.collab.user_ratings(user_id)
+        best = np.argsort(-stars, kind="stable")[:limit]
+        favourites = [(int(self._collab_to_catalog[rows[i]]), float(stars[i])) for i in best]
+        return {"user_id": int(user_id), "ratings_count": int(len(rows)), "favourites": favourites}
+
+    def health(self) -> dict:
+        return {
+            "content": {"movies": self.content.size},
+            "collaborative": {"movies": self.collab.n_items, "users": self.collab.n_users},
+            "popular": {"movies": int(len(self._popular_rows))},
+        }

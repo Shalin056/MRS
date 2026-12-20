@@ -1,0 +1,34 @@
+// Entry point: wire real dependencies, start listening, shut down gracefully.
+import pino from 'pino';
+import { createApp } from './app.js';
+import { createMlClient } from './clients/mlClient.js';
+import { loadConfig } from './config.js';
+import { createPosterService } from './services/posterService.js';
+
+const config = loadConfig();
+const logger = pino({
+  level: config.logLevel,
+  ...(config.nodeEnv === 'development' && { transport: { target: 'pino-pretty', options: { singleLine: true } } }),
+});
+
+const ml = createMlClient({
+  baseUrl: config.ml.baseUrl,
+  timeoutMs: config.ml.timeoutMs,
+  cacheTtlMs: config.cache.responseTtlMs,
+  cacheMaxEntries: config.cache.responseMaxEntries,
+  logger,
+});
+const posters = createPosterService({ ...config.tmdb, ttlMs: config.cache.posterTtlMs, logger });
+
+const server = createApp({ config, ml, posters, logger }).listen(config.port, () => {
+  logger.info(`API gateway listening on http://localhost:${config.port} (ML service: ${config.ml.baseUrl})`);
+});
+
+// Finish in-flight requests before exiting (Docker sends SIGTERM on stop).
+const shutdown = (signal) => {
+  logger.info(`${signal} received, shutting down`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 10_000).unref();
+};
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
