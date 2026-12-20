@@ -656,8 +656,7 @@ MRS/
 │   └── requirements*.txt, Dockerfile, pytest.ini
 │
 ├── data/                         Raw data (git-ignored) + how to get it
-├── docs/                         This handbook, the API reference, the edge-case list
-└── notebooks/                    The original 2023 research notebooks
+└── docs/                         This handbook, the API reference, the edge-case list
 ```
 
 ## 19. The recommendation service (Python)
@@ -1136,8 +1135,6 @@ every edge case tested and listed.
 | Collaborative script asked questions in the terminal | Item-based, favourites, personal and Top rated, as an API |
 | Technical words on the page ("Content-based", "Enter your User ID") | Everyday words; favourites instead of user ids |
 | No tests or documentation | 227 tests plus real-browser tests, type checkers, linters, an accuracy test, CI, handbook, API reference, edge-case list |
-
-The original notebooks are kept in [`notebooks/`](../notebooks).
 
 **Credits.**
 

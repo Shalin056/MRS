@@ -21,7 +21,7 @@ addresses for about 12,000 movies, up to the current year.
   where it stopped. `--fresh` starts over.
 
 (The 2023 version of this project used the Kaggle "TMDB 5000" file, which ends
-in 2017. The research notebooks in `notebooks/` still refer to it.)
+in 2017.)
 
 ## 2. Ratings: MovieLens 32M
 

@@ -148,8 +148,7 @@ MRS began in 2023 as a college mini-project at CGPIT, Uka Tarsadia University:
 a content-based recommender in Jupyter, a React and Node website, and a
 collaborative-filtering prototype, spread over three copies. Version 2 (2026)
 brought them together into one structured, tested system; version 2.1 moved to
-current data, TF-IDF and plain-language pages. The original notebooks are in
-[`notebooks/`](notebooks); [Part 9 of the Handbook](docs/HANDBOOK.md#part-9--history-and-credits)
+current data, TF-IDF and plain-language pages. [Part 9 of the Handbook](docs/HANDBOOK.md#part-9--history-and-credits)
 compares then and now.
 
 ## Credits

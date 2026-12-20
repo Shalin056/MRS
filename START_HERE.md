@@ -72,7 +72,6 @@ That's about 1,000 lines out of the whole project.
 | `api-gateway/src/middleware/`, `src/lib/` | Input checking and error replies | No |
 | `ml-service/app/main.py`, `config.py`, `errors.py`, `schemas.py` | Starting the service, its settings, error messages, the shape of replies | No |
 | `ml-service/artifacts/` | The ready-made data files (not code) | No |
-| `notebooks/` | The original 2023 college research notebooks | History only |
 | `Dockerfile`, `docker-compose.yml`, `nginx.conf` | Running everything in containers | Only for deployment |
 | `.github/workflows/ci.yml` | GitHub runs all tests on every push | No |
 | `package.json`, `requirements*.txt`, `*.config.js`, `jsconfig.json`, `ruff.toml`, `mypy.ini`, `pytest.ini` | Lists of libraries and tool settings | No |
