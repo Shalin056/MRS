@@ -33,7 +33,8 @@ in 2017.)
 - Unzip so that these files are in `data/raw/ml-32m/`:
   - `ratings.csv`
   - `links.csv` (maps MovieLens ids to TMDB ids)
-  - `movies.csv`
+
+  The other files in the zip (`movies.csv`, `tags.csv`, ...) are not used.
 
 MovieLens 32M is a fixed "benchmark" release that never changes, so anyone
 rebuilding gets exactly the same model.
