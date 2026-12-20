@@ -9,11 +9,11 @@ import { useDebounce } from '../hooks/useDebounce.js';
  * handy when adding several favourites in a row).
  */
 export function SearchBox({ onSelect, placeholder = 'Type a movie you loved, like Casablanca', buttonLabel = 'Find movies', keepText = true, label = 'Movie title' }) {
-  const [text, setText] = useState('');
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(-1);
-  const query = useDebounce(text.trim(), 250);
-  const listId = useId();
+  const [text, setText] = useState(''); // what is typed in the box
+  const [open, setOpen] = useState(false); // is the suggestion list showing?
+  const [active, setActive] = useState(-1); // which suggestion is highlighted (-1 = none)
+  const query = useDebounce(text.trim(), 250); // search once typing pauses for 250 ms
+  const listId = useId(); // a unique id, linking the box to its list for screen readers
 
   const { data, loading, error } = useAsync((signal) => api.searchMovies(query, { signal }), [query], query.length > 0);
   const results = data?.results ?? [];
@@ -25,21 +25,23 @@ export function SearchBox({ onSelect, placeholder = 'Type a movie you loved, lik
     onSelect(movie);
   };
 
-  const onKeyDown = (e) => {
+  // Up and Down move through the suggestions; Escape closes the list.
+  const onKeyDown = (event) => {
     if (!open || !results.length) return;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setActive((i) => (i + 1) % results.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setActive((i) => (i <= 0 ? results.length - 1 : i - 1));
-    } else if (e.key === 'Escape') {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActive((position) => (position + 1) % results.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActive((position) => (position <= 0 ? results.length - 1 : position - 1));
+    } else if (event.key === 'Escape') {
       setOpen(false);
     }
   };
 
-  const onSubmit = (e) => {
-    e.preventDefault();
+  // Enter (or the button) picks the highlighted suggestion, or else the first one.
+  const onSubmit = (event) => {
+    event.preventDefault();
     const pick = results[active >= 0 ? active : 0];
     if (pick) choose(pick);
     else setOpen(true);
@@ -58,12 +60,13 @@ export function SearchBox({ onSelect, placeholder = 'Type a movie you loved, lik
         autoComplete="off"
         maxLength={100}
         value={text}
-        onChange={(e) => {
-          setText(e.target.value);
+        onChange={(event) => {
+          setText(event.target.value);
           setOpen(true);
           setActive(-1);
         }}
         onFocus={() => setOpen(true)}
+        // Close a moment later, so a click on a suggestion still counts.
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={onKeyDown}
       />
@@ -79,30 +82,30 @@ export function SearchBox({ onSelect, placeholder = 'Type a movie you loved, lik
               {data?.suggestions?.length > 0 && (
                 <>
                   {' '}Did you mean{' '}
-                  {data.suggestions.map((s, i) => (
-                    <span key={s}>
-                      <button type="button" className="link" onMouseDown={(e) => { e.preventDefault(); setText(s); setOpen(true); }}>
-                        {s}
+                  {data.suggestions.map((title, position) => (
+                    <span key={title}>
+                      <button type="button" className="link" onMouseDown={(event) => { event.preventDefault(); setText(title); setOpen(true); }}>
+                        {title}
                       </button>
-                      {i < data.suggestions.length - 1 ? ', ' : '?'}
+                      {position < data.suggestions.length - 1 ? ', ' : '?'}
                     </span>
                   ))}
                 </>
               )}
             </li>
           )}
-          {results.map((m, i) => (
+          {results.map((movie, position) => (
             <li
-              key={m.tmdb_id}
-              id={`${listId}-${i}`}
+              key={movie.tmdb_id}
+              id={`${listId}-${position}`}
               role="option"
-              aria-selected={i === active}
-              className={`search__item${i === active ? ' is-active' : ''}`}
-              onMouseDown={() => choose(m)}
+              aria-selected={position === active}
+              className={`search__item${position === active ? ' is-active' : ''}`}
+              onMouseDown={() => choose(movie)}
             >
-              {m.poster_url ? <img src={m.poster_url} alt="" loading="lazy" /> : <span className="search__noimg" />}
+              {movie.poster_url ? <img src={movie.poster_url} alt="" loading="lazy" /> : <span className="search__noimg" />}
               <span>
-                {m.title} {m.release_year && <small>({m.release_year})</small>}
+                {movie.title} {movie.release_year && <small>({movie.release_year})</small>}
               </span>
             </li>
           ))}

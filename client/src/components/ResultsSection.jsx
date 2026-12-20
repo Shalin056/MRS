@@ -11,12 +11,22 @@ import { Empty, ErrorMessage, Loading } from './Status.jsx';
  * `vivid` shows the posters in colour (suggestions for the visitor's own pick).
  * `eyebrow` is a small typewriter-style label above the title.
  */
-export function ResultsSection({ title, eyebrow, load, notice, errorAction, onShowDetails, onFindSimilar, vivid = false, emptyText = 'No movies found.' }) {
+export function ResultsSection({
+  title,
+  load,
+  onShowDetails,
+  onFindSimilar,
+  eyebrow = null,
+  notice = null,
+  errorAction = null,
+  vivid = false,
+  emptyText = 'No movies found.',
+}) {
   const [page, setPage] = useState(1);
   const { data, loading, error } = useAsync((signal) => load(page, signal), [page]);
 
-  const changePage = (p) => {
-    setPage(p);
+  const changePage = (newPage) => {
+    setPage(newPage);
     document.getElementById('results-top')?.scrollIntoView({ behavior: 'smooth' });
   };
 

@@ -18,10 +18,10 @@ export function PopularView({ onShowDetails, onSelectMovie }) {
         <p className="lead">The best-loved movies of all time, rated by thousands of movie fans.</p>
         <label className="select">
           <span>Genre</span>
-          <select value={genre} onChange={(e) => setGenre(e.target.value)}>
+          <select value={genre} onChange={(event) => setGenre(event.target.value)}>
             <option value="">Any genre</option>
-            {genres.data?.map((g) => (
-              <option key={g} value={g}>{g}</option>
+            {genres.data?.map((name) => (
+              <option key={name} value={name}>{name}</option>
             ))}
           </select>
         </label>

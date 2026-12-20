@@ -20,13 +20,17 @@ memoir grows (full colour at 5 movies).
 It knows **10,287 films from 1915 to 2026** (TMDB, December 2026) and learns from
 **9.3 million ratings** by 10,773 people (MovieLens 32M).
 
-> **New here? Read the [Handbook](docs/HANDBOOK.md).** It explains the whole
+> **Lost in the folders? Read [START_HERE.md](START_HERE.md) first:** a one-page map
+> showing which files matter and how one click travels through the code.
+>
+> **Want every detail? Read the [Handbook](docs/HANDBOOK.md).** It explains the whole
 > project from start to finish in plain language: the data, every step of the
 > pipeline, how each recommendation works (with worked examples), every part
 > of the code, the system design, how to run it, and its limitations.
 
 | Document | What's in it |
 |---|---|
+| [START_HERE.md](START_HERE.md) | One-page map of the folders and which files to read |
 | [docs/HANDBOOK.md](docs/HANDBOOK.md) | The complete guide, start to finish |
 | [docs/EDGE_CASES.md](docs/EDGE_CASES.md) | ~120 unusual situations, what happens in each, and the test that proves it |
 | [docs/architecture.md](docs/architecture.md) | Design decisions for developers, in brief |
@@ -77,15 +81,18 @@ or get an API key to run the site. Posters load straight from TMDB's image serve
 npm test
 ```
 
-**219 automated tests**, also run by GitHub Actions on every push, together with
-the linters (`npm run lint`: Ruff for Python, ESLint for the gateway):
+**227 automated tests**, also run by GitHub Actions on every push, together with
+the linters (`npm run lint`: Ruff for Python, ESLint for the gateway), the type
+checkers (mypy for Python, TypeScript for the JavaScript), and 4 real-browser
+tests (Playwright) that click through the whole site running in Docker:
 
 | Part | Tests |
 |---|---|
 | Data pipeline | 18 |
-| Recommendation service | 98 |
+| Recommendation service | 99 |
 | API gateway | 71 |
-| Website | 32 |
+| Website | 39 |
+| Real browser (`npm run e2e`, site running) | 4 |
 
 ### How good are the suggestions?
 
@@ -95,15 +102,17 @@ hidden 4★+ movies land in its top 10 (precision@10):
 
 | Method | Precision@10 |
 |---|---|
-| Fans also liked | 49.9% |
+| Personal picks (API, from all of a person's ratings) | 68.2% |
+| Fans also liked | 46.0% |
+| Best picks (site default) | 45.6% |
 | Most rated (baseline) | 39.0% |
-| Best picks (site default) | 19.0% |
 | Top rated | 19.7% |
-| Similar story & cast | 1.8% |
+| Similar story & cast | 5.6% |
 | Random | 0.7% |
 
-"Fans also liked" clearly beats the baselines. The default 50/50 blend trades
-accuracy for variety and is not yet tuned. The test's own biases are explained in the
+Every personalised method clearly beats the baselines. (Before the December
+2026 tuning, Best picks scored 19.0% and Personal picks 31.6%.) The test's own
+biases are explained in the
 [Handbook §28](docs/HANDBOOK.md#28-testing-and-measuring-quality).
 
 ## Refreshing the data
@@ -115,7 +124,7 @@ Only needed to pick up newer movies. Put a free TMDB key in `.env`
 ```powershell
 cd ml-service
 python -m pipeline.fetch_tmdb --fresh   # ~7 min: download movie details
-python -m pipeline.build_all            # ~30 s: build the model files
+python -m pipeline.build_all            # ~1 min: build the model files
 ```
 
 Details: [Handbook §26](docs/HANDBOOK.md#26-refreshing-the-data).
@@ -128,7 +137,7 @@ All optional, through environment variables or a `.env` file
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `HYBRID_CONTENT_WEIGHT` | `0.5` | Share of "story & cast" in *Best picks* |
+| `HYBRID_CONTENT_WEIGHT` | `0.5` | Weight of "story & cast" in *Best picks* (fans score + this × story score) |
 | `CACHE_TTL_SECONDS` | `600` | How long the gateway remembers answers |
 | `RATE_LIMIT_MAX` | `120` | Requests per address per minute |
 | `TMDB_API_KEY` | *(empty)* | Only for refreshing the data |

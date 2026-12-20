@@ -8,12 +8,14 @@
  */
 export function arrowKeyHandler(ids, current, select) {
   return (event) => {
-    const i = ids.indexOf(current);
+    const position = ids.indexOf(current);
+    const nextPosition = (position + 1) % ids.length; // after the last, back to the first
+    const previousPosition = (position - 1 + ids.length) % ids.length; // before the first, the last
     const next = {
-      ArrowRight: (i + 1) % ids.length,
-      ArrowDown: (i + 1) % ids.length,
-      ArrowLeft: (i - 1 + ids.length) % ids.length,
-      ArrowUp: (i - 1 + ids.length) % ids.length,
+      ArrowRight: nextPosition,
+      ArrowDown: nextPosition,
+      ArrowLeft: previousPosition,
+      ArrowUp: previousPosition,
       Home: 0,
       End: ids.length - 1,
     }[event.key];

@@ -1,0 +1,21 @@
+{
+  // Settings for the type check (npm run typecheck). It reads the plain
+  // JavaScript and reports mistakes such as misspelled properties or calling a
+  // function with the wrong arguments. Nothing is converted or compiled.
+  "compilerOptions": {
+    "checkJs": true,
+    "allowJs": true,
+    "noEmit": true,
+    "strict": false,
+    "jsx": "react-jsx",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "skipLibCheck": true,
+    "maxNodeModuleJsDepth": 0,
+    "types": ["vite/client"]
+  },
+  "include": ["src/**/*.js", "src/**/*.jsx"],
+  "exclude": ["src/test"]
+}

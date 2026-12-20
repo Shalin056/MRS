@@ -1,11 +1,12 @@
-// Validates req.params / req.query against zod schemas and stores the parsed,
-// typed values on req.valid. Bad input never reaches the ML service.
+// Checks a request's inputs (the parts of the address) before the route runs.
+// Bad input gets a clear 400 reply and never reaches the recommendation service.
 import { HttpError } from '../lib/errors.js';
 
 /**
- * Middleware factory: `schemas` is { params?, query? } of zod schemas. On
- * success the parsed values are in req.valid.params / req.valid.query; on
- * failure a 400 VALIDATION_ERROR lists every bad field.
+ * Use it in a route like `validate({ query: z.object({ q: z.string() }) })`.
+ * `params` are the parts of the path (/movies/:id), `query` the part after ?.
+ * The checked (and converted) values end up in req.valid.params / req.valid.query.
+ * If anything is wrong, the reply is 400 VALIDATION_ERROR listing every bad field.
  */
 export const validate = (schemas) => (req, _res, next) => {
   req.valid = {};

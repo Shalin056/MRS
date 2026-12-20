@@ -1,7 +1,7 @@
 // Configuration from environment variables. The repo-root .env file is loaded
 // for local development; in Docker the variables come from docker-compose.
 //
-// Like the Python service, a value that is set but invalid stops the gateway
+// Like the Python service, a value that is set but wrong stops the gateway
 // at start-up with a message naming the setting, instead of silently falling
 // back to the default. A blank or missing value means "use the default".
 import { dirname, resolve } from 'node:path';
@@ -68,7 +68,7 @@ export function loadConfig(env = process.env) {
     // Comma-separated list of website origins allowed to call the API from a browser.
     corsOrigins: (isBlank(env.CORS_ORIGINS) ? 'http://localhost:5173' : env.CORS_ORIGINS)
       .split(',')
-      .map((s) => s.trim())
+      .map((origin) => origin.trim())
       .filter(Boolean),
     ml: {
       baseUrl: httpUrl(env, 'ML_SERVICE_URL', 'http://localhost:8000'),

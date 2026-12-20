@@ -18,9 +18,9 @@ function languageName(code) {
 
 function duration(minutes) {
   if (!minutes) return null;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return [h && `${h} h`, m && `${m} min`].filter(Boolean).join(' ');
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return [hours && `${hours} h`, mins && `${mins} min`].filter(Boolean).join(' ');
 }
 
 /** One label/value row, skipped when there is nothing to show. */
@@ -47,14 +47,16 @@ export function MovieDetails({ movieId, onClose, onFindSimilar }) {
   }, []);
 
   return (
-    <dialog ref={dialog} className="details" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    // A click outside the box (on the dark backdrop) closes it.
+    <dialog ref={dialog} className="details" onClose={onClose} onClick={(event) => event.target === dialog.current && onClose()}>
       <button type="button" className="details__close" onClick={onClose} aria-label="Close">×</button>
       {loading && <Loading />}
       {error && <ErrorMessage error={error} />}
       {movie && (
         <article
           className="details__body"
-          style={movie.backdrop_url ? { '--backdrop': `url(${movie.backdrop_url})` } : undefined}
+          // The wide backdrop image is shown faintly behind the text (see --backdrop in theme.css).
+          style={movie.backdrop_url ? /** @type {any} */ ({ '--backdrop': `url(${movie.backdrop_url})` }) : undefined}
         >
           <Poster movie={movie} className="details__poster" />
           <div className="details__text">
@@ -78,7 +80,7 @@ export function MovieDetails({ movieId, onClose, onFindSimilar }) {
               <Row label="Written by">{list(movie.writers)}</Row>
               <Row label="Starring">
                 {movie.cast.length > 0 &&
-                  movie.cast.map((c) => (c.character ? `${c.name} as ${c.character}` : c.name)).join(', ')}
+                  movie.cast.map((person) => (person.character ? `${person.name} as ${person.character}` : person.name)).join(', ')}
               </Row>
               <Row label="Made by">{list(movie.production_companies)}</Row>
             </dl>

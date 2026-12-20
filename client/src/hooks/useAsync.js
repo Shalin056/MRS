@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Run `fn(signal)` whenever `deps` change and track {data, error, loading}.
+ * Load data, e.g. `useAsync((signal) => api.popular(genre, page, { signal }), [genre, page])`.
+ * Runs `fn(signal)` whenever `deps` change, and returns { data, error, loading }.
  *
  * - The previous request is aborted when deps change, so a slow old response
  *   can never overwrite a newer one.
@@ -14,7 +15,7 @@ import { useEffect, useState } from 'react';
  * `deps` must be plain values (numbers, strings, arrays of them).
  */
 export function useAsync(fn, deps, enabled = true) {
-  const key = JSON.stringify([...deps, enabled]);
+  const key = JSON.stringify([...deps, enabled]); // one text that changes whenever the inputs change
   const [state, setState] = useState({ key: null, data: null, error: null, loading: false });
 
   useEffect(() => {
@@ -23,7 +24,7 @@ export function useAsync(fn, deps, enabled = true) {
       return undefined;
     }
     const controller = new AbortController();
-    setState((s) => ({ ...s, key, error: null, loading: true }));
+    setState((previous) => ({ ...previous, key, error: null, loading: true }));
     fn(controller.signal)
       .then((data) => setState({ key, data, error: null, loading: false }))
       .catch((error) => {
@@ -33,7 +34,7 @@ export function useAsync(fn, deps, enabled = true) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  const fresh = state.key === key;
+  const fresh = state.key === key; // false until the effect above has run for the new inputs
   return {
     data: enabled ? state.data : null,
     error: fresh ? state.error : null,

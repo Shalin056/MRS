@@ -6,31 +6,31 @@
   "seed": 42,
   "methods": {
     "Best picks (website default)": {
-      "precision_at_10": 0.1904,
-      "recall_at_10": 0.0331,
-      "hit_rate": 0.8216,
-      "coverage": 0.1223,
+      "precision_at_10": 0.4557,
+      "recall_at_10": 0.0853,
+      "hit_rate": 0.9719,
+      "coverage": 0.0989,
       "judgeable": 1.0
     },
     "Fans also liked": {
-      "precision_at_10": 0.4987,
-      "recall_at_10": 0.089,
-      "hit_rate": 0.9719,
-      "coverage": 0.0359,
+      "precision_at_10": 0.4603,
+      "recall_at_10": 0.0862,
+      "hit_rate": 0.9689,
+      "coverage": 0.0885,
       "judgeable": 1.0
     },
     "Similar story & cast": {
-      "precision_at_10": 0.0181,
-      "recall_at_10": 0.0031,
-      "hit_rate": 0.1653,
-      "coverage": 0.2696,
-      "judgeable": 0.7723
+      "precision_at_10": 0.0559,
+      "recall_at_10": 0.0111,
+      "hit_rate": 0.3888,
+      "coverage": 0.3174,
+      "judgeable": 0.8247
     },
     "Personal picks (API only)": {
-      "precision_at_10": 0.3162,
-      "recall_at_10": 0.056,
-      "hit_rate": 0.8858,
-      "coverage": 0.0966,
+      "precision_at_10": 0.6825,
+      "recall_at_10": 0.1279,
+      "hit_rate": 0.993,
+      "coverage": 0.0584,
       "judgeable": 1.0
     },
     "Top rated (no personalisation)": {
@@ -53,41 +53,48 @@
   },
   "blend_weight_sweep": {
     "0.0": {
-      "precision_at_10": 0.4987,
-      "recall_at_10": 0.089,
-      "hit_rate": 0.9719,
-      "coverage": 0.0359,
+      "precision_at_10": 0.4603,
+      "recall_at_10": 0.0862,
+      "hit_rate": 0.9689,
+      "coverage": 0.0885,
       "judgeable": 1.0
     },
-    "0.25": {
-      "precision_at_10": 0.3114,
-      "recall_at_10": 0.055,
-      "hit_rate": 0.9299,
-      "coverage": 0.0802,
+    "0.1": {
+      "precision_at_10": 0.461,
+      "recall_at_10": 0.0864,
+      "hit_rate": 0.9709,
+      "coverage": 0.0902,
+      "judgeable": 1.0
+    },
+    "0.2": {
+      "precision_at_10": 0.4618,
+      "recall_at_10": 0.0867,
+      "hit_rate": 0.9689,
+      "coverage": 0.0929,
+      "judgeable": 1.0
+    },
+    "0.3": {
+      "precision_at_10": 0.4592,
+      "recall_at_10": 0.0863,
+      "hit_rate": 0.9709,
+      "coverage": 0.0943,
       "judgeable": 1.0
     },
     "0.5": {
-      "precision_at_10": 0.1904,
-      "recall_at_10": 0.0331,
-      "hit_rate": 0.8216,
-      "coverage": 0.1223,
-      "judgeable": 1.0
-    },
-    "0.75": {
-      "precision_at_10": 0.1002,
-      "recall_at_10": 0.0172,
-      "hit_rate": 0.6112,
-      "coverage": 0.1729,
+      "precision_at_10": 0.4557,
+      "recall_at_10": 0.0853,
+      "hit_rate": 0.9719,
+      "coverage": 0.0989,
       "judgeable": 1.0
     },
     "1.0": {
-      "precision_at_10": 0.0181,
-      "recall_at_10": 0.0031,
-      "hit_rate": 0.1653,
-      "coverage": 0.2696,
-      "judgeable": 0.7723
+      "precision_at_10": 0.4288,
+      "recall_at_10": 0.0804,
+      "hit_rate": 0.9649,
+      "coverage": 0.1168,
+      "judgeable": 0.9995
     }
   },
-  "run_at": "2026-12-20T06:09:23+00:00",
-  "seconds": 60.1
+  "run_at": "2026-12-20T10:11:31+00:00",
+  "seconds": 55.7
 }

@@ -1,28 +1,37 @@
-"""Content-based filtering: movies whose tags (plot, genres, keywords, cast,
-director, studios) look most alike, measured by cosine similarity of their
-TF-IDF vectors."""
+"""Suggestions by "story & cast": movies whose descriptions look alike.
+
+Each movie is described by words from its plot, genres, keywords, cast,
+director and studios, turned into numbers by pipeline/build_content.py
+(TF-IDF: rare, telling words count more than common ones).
+
+Two movies are similar when their numbers point the same way, measured with
+*cosine similarity*: 1 = the same words in the same amounts, 0 = no words in
+common.
+"""
 
 from __future__ import annotations
 
 import numpy as np
 import scipy.sparse as sp
-from sklearn.preprocessing import normalize
 
 
 class ContentRecommender:
-    """Story & cast similarity from the TF-IDF vectors made by pipeline/build_content.py."""
+    """Story & cast similarity between catalog movies (catalog order)."""
 
     def __init__(self, vectors: sp.csr_matrix):
-        # L2-normalised rows: a dot product between two rows *is* their cosine
-        # similarity. One sparse mat-vec per query (a few ms) instead of storing
-        # a dense movie x movie matrix (10,287 x 10,287 float32 = ~420 MB).
-        self._unit = normalize(vectors.tocsr().astype(np.float32), norm="l2", axis=1)
+        vectors = vectors.tocsr().astype(np.float32)
+        # Divide each movie's numbers by their "length" once, up front. After
+        # that, the cosine similarity of two movies is just the sum of their
+        # numbers multiplied together, which is very fast to compute.
+        lengths = np.sqrt(np.asarray(vectors.multiply(vectors).sum(axis=1)).ravel())
+        lengths[lengths == 0] = 1  # a movie with no words stays all zeros (and similar to nothing)
+        self.vectors = sp.diags(1 / lengths) @ vectors
 
     @property
     def size(self) -> int:
-        """Number of movies (rows) in the model."""
-        return self._unit.shape[0]
+        """Number of movies in the model."""
+        return self.vectors.shape[0]
 
     def similarities(self, row: int) -> np.ndarray:
-        """Cosine similarity of catalog row `row` to every catalog row."""
-        return (self._unit @ self._unit[row].T).toarray().ravel()
+        """Cosine similarity of one catalog movie to every catalog movie."""
+        return (self.vectors @ self.vectors[row].T).toarray().ravel()

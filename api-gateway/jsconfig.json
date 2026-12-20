@@ -1,0 +1,18 @@
+{
+  // Settings for the type check (npm run typecheck). It reads the plain
+  // JavaScript and reports mistakes such as misspelled properties or calling a
+  // function with the wrong arguments. Nothing is converted or compiled.
+  "compilerOptions": {
+    "checkJs": true,
+    "allowJs": true,
+    "noEmit": true,
+    "strict": false,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "es2022",
+    "skipLibCheck": true,
+    "maxNodeModuleJsDepth": 0,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.js", "src/types.d.ts"]
+}

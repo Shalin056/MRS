@@ -11,10 +11,10 @@ const EXAMPLE = [
 ];
 
 function joinTitles(movies) {
-  const t = movies.map((m) => m.title);
-  if (t.length <= 2) return t.join(' and ');
-  if (t.length === 3) return `${t[0]}, ${t[1]} and ${t[2]}`;
-  return `${t[0]}, ${t[1]} and ${t.length - 2} more`;
+  const titles = movies.map((movie) => movie.title);
+  if (titles.length <= 2) return titles.join(' and ');
+  if (titles.length === 3) return `${titles[0]}, ${titles[1]} and ${titles[2]}`;
+  return `${titles[0]}, ${titles[1]} and ${titles.length - 2} more`;
 }
 
 /** How much colour the memoir has brought back, as a small meter. */
@@ -44,10 +44,10 @@ export function MemoirView({ onShowDetails, onSelectMovie }) {
   // A saved movie can disappear when the movie data is refreshed. The server
   // skips such ids and lists them; drop them here and say so.
   const load = async (page, signal) => {
-    const data = await api.forMovies(items.map((m) => m.tmdb_id), page, { signal });
-    const gone = items.filter((m) => data.ignored_ids?.includes(m.tmdb_id));
+    const data = await api.forMovies(items.map((movie) => movie.tmdb_id), page, { signal });
+    const gone = items.filter((movie) => data.ignored_ids?.includes(movie.tmdb_id));
     if (gone.length) {
-      memoir.setMessage(`${gone.map((m) => m.title).join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer available, so we removed ${gone.length === 1 ? 'it' : 'them'}.`);
+      memoir.setMessage(`${gone.map((movie) => movie.title).join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer available, so we removed ${gone.length === 1 ? 'it' : 'them'}.`);
       memoir.removeIds(data.ignored_ids);
     }
     return data;
@@ -74,13 +74,13 @@ export function MemoirView({ onShowDetails, onSelectMovie }) {
       {items.length > 0 ? (
         <>
           <ul className="memoir-list" aria-label="Your memoir">
-            {items.map((m) => (
-              <li key={m.tmdb_id} className="memoir-item is-vivid">
-                <button type="button" className="memoir-item__poster" onClick={() => onShowDetails(m)} aria-label={`About ${m.title}`}>
-                  <Poster movie={m} />
+            {items.map((movie) => (
+              <li key={movie.tmdb_id} className="memoir-item is-vivid">
+                <button type="button" className="memoir-item__poster" onClick={() => onShowDetails(movie)} aria-label={`About ${movie.title}`}>
+                  <Poster movie={movie} />
                 </button>
-                <span className="memoir-item__title">{m.title}</span>
-                <button type="button" className="memoir-item__remove" onClick={() => memoir.remove(m.tmdb_id)} aria-label={`Remove ${m.title}`}>
+                <span className="memoir-item__title">{movie.title}</span>
+                <button type="button" className="memoir-item__remove" onClick={() => memoir.remove(movie.tmdb_id)} aria-label={`Remove ${movie.title}`}>
                   ×
                 </button>
               </li>
@@ -89,7 +89,7 @@ export function MemoirView({ onShowDetails, onSelectMovie }) {
           <button type="button" className="link" onClick={() => memoir.replace([])}>Start over</button>
 
           <ResultsSection
-            key={items.map((m) => m.tmdb_id).join(',')}
+            key={items.map((movie) => movie.tmdb_id).join(',')}
             eyebrow="Picked for you"
             title={`Because you love ${joinTitles(items)}`}
             vivid

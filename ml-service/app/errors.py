@@ -1,6 +1,8 @@
-"""Domain errors and their mapping to HTTP responses.
+"""The errors the service can report, and how each becomes a web reply.
 
-Every error response has the same shape:
+Code raises one of the errors below (e.g. `raise MovieNotFound(42)`); the
+handlers at the bottom turn it into a reply with the right status code.
+Every error reply has the same shape:
     {"error": {"code": "MOVIE_NOT_FOUND", "message": "..."}}
 """
 
@@ -17,6 +19,8 @@ log = logging.getLogger("mrs.errors")
 
 
 class AppError(Exception):
+    """Base for every expected error: has an HTTP status, a short code and a message."""
+
     status_code = 400
     code = "BAD_REQUEST"
 
@@ -63,6 +67,7 @@ class UnknownGenre(AppError):
 
 
 def _body(code: str, message: str, details=None) -> dict:
+    """The JSON of an error reply."""
     error = {"code": code, "message": message}
     if details:
         error["details"] = details
@@ -70,6 +75,8 @@ def _body(code: str, message: str, details=None) -> dict:
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    """Tell FastAPI how to reply to each kind of error."""
+
     @app.exception_handler(AppError)
     async def _app_error(_: Request, exc: AppError):
         return JSONResponse(status_code=exc.status_code, content=_body(exc.code, exc.message))
@@ -88,6 +95,10 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(_: Request, exc: RequestValidationError):
-        details = [{"field": ".".join(str(p) for p in e["loc"][1:]), "message": e["msg"]} for e in exc.errors()]
+        # One entry per bad field, e.g. {"field": "page", "message": "Input should be greater than or equal to 1"}
+        details = []
+        for problem in exc.errors():
+            field = ".".join(str(part) for part in problem["loc"][1:])  # loc is e.g. ("query", "page")
+            details.append({"field": field, "message": problem["msg"]})
         # 400, matching the gateway (FastAPI's default would be 422).
         return JSONResponse(status_code=400, content=_body("VALIDATION_ERROR", "Invalid request.", details))

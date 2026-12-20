@@ -1,3 +1,5 @@
+# Runs on every push to main and every pull request. Five jobs; the first
+# three run at the same time, then the browser test checks the whole site.
 name: CI
 
 on:
@@ -12,8 +14,8 @@ jobs:
       run:
         working-directory: ml-service
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -21,7 +23,10 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Lint (ruff)
         run: ruff check .
-      - run: python -m pytest
+      - name: Type check (mypy)
+        run: python -m mypy
+      - name: Tests (pytest)
+        run: python -m pytest
 
   api-gateway:
     runs-on: ubuntu-latest
@@ -29,8 +34,8 @@ jobs:
       run:
         working-directory: api-gateway
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -38,7 +43,10 @@ jobs:
       - run: npm ci
       - name: Lint (eslint)
         run: npm run lint
-      - run: npm test
+      - name: Type check
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
 
   client:
     runs-on: ubuntu-latest
@@ -46,12 +54,48 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci
-      - run: npm test
-      - run: npm run build
+      - name: Type check
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  # Starts the whole site with Docker, exactly as a visitor would get it,
+  # and clicks through it in a real browser (Chromium).
+  browser-test:
+    needs: [ml-service, api-gateway, client]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the site
+        run: docker compose up --build -d --wait
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Install Playwright
+        working-directory: client
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Browser tests
+        working-directory: client
+        run: npm run e2e
+      - name: Keep the recording if a test failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces
+          path: client/test-results/
+      - name: Show the service logs if something failed
+        if: failure()
+        run: docker compose logs --tail 100

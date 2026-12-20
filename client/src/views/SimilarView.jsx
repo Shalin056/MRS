@@ -18,7 +18,7 @@ export const STRATEGIES = [
  * suggestions then appear in colour.
  */
 export function SimilarView({ movie, strategy, onSelectMovie, onStrategy, onShowDetails }) {
-  const current = STRATEGIES.find((s) => s.id === strategy);
+  const current = STRATEGIES.find((option) => option.id === strategy);
 
   return (
     <>
@@ -52,20 +52,20 @@ export function SimilarView({ movie, strategy, onSelectMovie, onStrategy, onShow
                 className="segmented"
                 role="radiogroup"
                 aria-label="What kind of suggestions?"
-                onKeyDown={arrowKeyHandler(STRATEGIES.map((s) => s.id), strategy, onStrategy)}
+                onKeyDown={arrowKeyHandler(STRATEGIES.map((option) => option.id), strategy, onStrategy)}
               >
-                {STRATEGIES.map((s) => (
+                {STRATEGIES.map((option) => (
                   <button
-                    key={s.id}
+                    key={option.id}
                     type="button"
                     role="radio"
-                    data-id={s.id}
-                    aria-checked={s.id === strategy}
-                    tabIndex={s.id === strategy ? 0 : -1}
-                    className={s.id === strategy ? 'is-active' : ''}
-                    onClick={() => onStrategy(s.id)}
+                    data-id={option.id}
+                    aria-checked={option.id === strategy}
+                    tabIndex={option.id === strategy ? 0 : -1}
+                    className={option.id === strategy ? 'is-active' : ''}
+                    onClick={() => onStrategy(option.id)}
                   >
-                    {s.label}
+                    {option.label}
                   </button>
                 ))}
               </div>

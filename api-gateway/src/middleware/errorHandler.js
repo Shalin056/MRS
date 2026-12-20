@@ -1,7 +1,8 @@
 import { HttpError } from '../lib/errors.js';
 
-// Central error handler: known errors keep their status/code; anything else is
-// logged with the request id and reported as a generic 500 (no stack traces leak).
+// The last step for every failed request. Expected errors (HttpError) are sent
+// as they are. Anything else is a bug: it is logged, and the visitor only sees a
+// short "Something went wrong" (never the technical details).
 export function errorHandler(err, req, res, _next) {
   if (err instanceof HttpError) {
     if (err.status >= 500) req.log?.error({ err }, err.message);

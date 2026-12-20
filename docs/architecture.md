@@ -58,16 +58,17 @@ query is one sparse matrix-vector product over the whole catalog.
 | Method (name on the site) | How |
 |---|---|
 | **Content** (*Similar story & cast*) | TF-IDF (5,000 terms, English stop words, sublinear tf) over stemmed tags: overview, genres, keywords, top-5 cast, directors, studios. Multi-word names are joined into single tokens. TF-IDF replaced raw counts in v2.1, which cut the worst "hub" from 7.5% to under 1% of top-10 lists. |
-| **Collaborative, item-based** (*Fans also liked*) | Each movie is its vector of user ratings. `NOT_ENOUGH_RATINGS` for movies outside the matrix. |
-| **Hybrid** (*Best picks*) | Percentile ranks (`rankdata`, ties averaged) of both score vectors, blended `w·content + (1−w)·collab`, w = 0.5. Ranks, because raw collaborative cosines are ~4× larger. Falls back to content (`fallback: "content"`) for unrated movies. |
-| **Favourites** (*My memoir*) | Mean content rank over all favourites, mean collaborative rank over the rated ones, blended as above; the favourites are excluded. Unknown ids are skipped and returned as `ignored_ids`. |
-| **Personalised** (API only) | Mean-centred user ratings projected through the normalised item vectors; rated movies excluded; unknown or zero-variance users fall back to popular. |
+| **Collaborative, item-based** (*Fans also liked*) | Each movie is its vector of user ratings, centred on each user's mean (adjusted cosine), so blockbusters rated by everyone don't look similar to everything. `NOT_ENOUGH_RATINGS` for movies outside the matrix. |
+| **Hybrid** (*Best picks*) | Each score vector divided by its maximum, then `collab + w·content`, w = 0.5. Chosen by the offline test plus genre sense checks; it replaced a 50/50 percentile-rank average (19.0% → 45.6% P@10). Falls back to content (`fallback: "content"`) for unrated movies. |
+| **Favourites** (*My memoir*) | Mean content score over all favourites, mean collaborative score over the rated ones, combined as above; the favourites are excluded. Unknown ids are skipped and returned as `ignored_ids`. |
+| **Personalised** (API only) | EASE (Steck 2019) on binarised "loved" (≥ 3.5★) ratings, λ = 8,000, top-200 weights per item kept sparse (`movie_links.npz`, built by `pipeline/build_movie_links.py`). Score = sum of the rows of the user's loved movies; rated movies excluded; unknown users or users with nothing loved fall back to popular. |
 | **Popular** (*Top rated*) | IMDb weighted rating over TMDB votes, `v/(v+m)·R + m/(v+m)·C`, m = 1,000, C = 6.99 (catalog mean), so 2024-26 films rank too. MovieLens mean/count kept for display. |
 
 ## Design decisions
 
-- **Offline/online split.** 900 MB of raw data is processed once (33 s
-  build after a 6-minute download); the service loads 24 MB in 0.8 s.
+- **Offline/online split.** 900 MB of raw data is processed once (~1 min
+  build after a 6-minute download); the service loads 33 MB in about 1 s and
+  uses ~460 MB of memory (under the 512 MB of free hosting tiers).
 - **Similarity on demand, not precomputed.** An all-pairs matrix would be
   ~420 MB; one row costs milliseconds. This also keeps artifacts small enough for Git.
 - **No pickles.** Parquet and `.npz` are portable across versions and can't execute code on load.
@@ -125,33 +126,39 @@ query is one sparse matrix-vector product over the whole catalog.
 
 ## Testing
 
-219 tests: pipeline 18 (pytest, synthetic data and a fake TMDB), ml-service 98
+227 tests: pipeline 18 (pytest, synthetic data and a fake TMDB), ml-service 99
 (pytest + FastAPI TestClient on the real artifacts, plus a 150-person accuracy
 guard), gateway 71 (node:test +
-supertest with a fake upstream), client 32 (Vitest + Testing Library + jsdom).
-GitHub Actions runs all of them and builds the client on every push. Each
+supertest with a fake upstream), client 39 (Vitest + Testing Library + jsdom).
+Static checks: Ruff, ESLint, mypy, and TypeScript in `checkJs` mode
+(`jsconfig.json`). GitHub Actions runs all of them, builds the client, then
+starts the stack with `docker compose up --wait` and runs 4 Playwright tests
+in Chromium against it. Each
 edge-case id in [EDGE_CASES.md](EDGE_CASES.md) appears in its test's name.
 
 ## Offline evaluation
 
 `pipeline/evaluate.py` (`npm run eval`) is a hold-out test: for 1,000 sampled
-users, 20% of ratings are hidden and also removed from the item-item model;
+users, 20% of ratings are hidden and also removed from the item-item model
+and from the EASE training data;
 up to 10 remaining 4★+ movies are the seed favourites; candidates exclude
 everything the user kept rated. It runs the engine's own favourites scoring
-(`favourite_components` + `blend`) with the item-item similarity table
+(`memoir_scores` + `blend`) with the item-item similarity table
 precomputed once (identical cosines, ~1 min total).
 
 | Method | P@10 | Coverage |
 |---|---|---|
-| Item-based CF (blend weight 0) | 49.9% | 3.6% |
+| Personalised (EASE) | 68.2% | 5.8% |
+| Item-based CF (adjusted cosine) | 46.0% | 8.8% |
+| Hybrid w = 0.5 (site default) | 45.6% | 9.9% |
 | Most-rated baseline | 39.0% | 0.8% |
-| Personalised (mean-centred) | 31.6% | 9.7% |
-| Hybrid 0.5 (site default) | 19.0% | 12.2% |
 | Weighted-rating popular | 19.7% | 0.4% |
-| Content TF-IDF (weight 1) | 1.8% | 27.0% |
+| Content TF-IDF | 5.6% | 31.7% |
 | Random | 0.7% | |
 
-Precision falls monotonically as the content weight rises; coverage rises.
+Precision is flat up to w ≈ 0.5 and falls after; coverage rises with w.
+EASE on the memoir (a few favourites) scored lower than adjusted cosine and
+made less genre-coherent lists, so it is used for personal picks only.
 Known biases: only rated items can be hits (content has 77% judgeable
 suggestions; everything after October 2023 is unjudgeable), popularity bias
 of heavy raters, and no measure of similarity, novelty or serendipity.

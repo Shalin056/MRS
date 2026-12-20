@@ -45,7 +45,7 @@ Please respect the MovieLens and TMDB terms of use (non-commercial use, attribut
 ```powershell
 cd ml-service
 python -m pipeline.fetch_tmdb   # step 0: download movie details (needs the key)
-python -m pipeline.build_all    # steps 1-2: rebuild every model file
+python -m pipeline.build_all    # steps 1-3: rebuild every model file
 ```
 
 `npm run build:data` from the repo root runs `build_all` (step 0 is separate

@@ -1,4 +1,5 @@
-// Entry point: wire real dependencies, start listening, shut down gracefully.
+// Starts the gateway: reads the settings, creates the logger and the ML
+// client, starts listening, and shuts down cleanly when asked to stop.
 import pino from 'pino';
 import { createApp } from './app.js';
 import { createMlClient } from './clients/mlClient.js';

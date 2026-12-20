@@ -35,5 +35,12 @@
     "ratings": 9298431,
     "popularity": "weighted TMDB vote average, m=1000",
     "built_at": "2026-12-20T04:26:36+00:00"
+  },
+  "movie_links": {
+    "method": "EASE (Steck 2019) on loved (>= 3.5 stars) ratings",
+    "smoothing": 8000,
+    "links_per_movie": 200,
+    "links": 1531600,
+    "built_at": "2026-12-20T10:02:12+00:00"
   }
 }

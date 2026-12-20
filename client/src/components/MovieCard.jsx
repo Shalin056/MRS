@@ -1,5 +1,6 @@
 import { useMemoir } from '../memoir/MemoirContext.jsx';
 
+/** A movie's poster, or a plain box with its title when there is no poster. */
 export function Poster({ movie, className = 'poster' }) {
   return movie.poster_url ? (
     <img className={className} src={movie.poster_url} alt={`${movie.title} poster`} loading="lazy" />
@@ -36,7 +37,8 @@ export function MemoirButton({ movie, withText = false }) {
 export function MovieCard({ movie, onShowDetails, onFindSimilar, vivid = false }) {
   const memoir = useMemoir();
   const kept = memoir.has(movie.tmdb_id);
-  const meta = [
+  // The small line under the title, e.g. "2001 · ★ 8.5" (parts that are missing are left out).
+  const yearAndRating = [
     movie.release_year,
     movie.vote_average > 0 && `★ ${movie.vote_average.toFixed(1)}`,
   ].filter(Boolean);
@@ -49,9 +51,9 @@ export function MovieCard({ movie, onShowDetails, onFindSimilar, vivid = false }
       </button>
       <div className="card__body">
         <p className="card__title">{movie.title}</p>
-        {meta.length > 0 && (
+        {yearAndRating.length > 0 && (
           <p className="card__meta" aria-label={movie.vote_average > 0 ? `${movie.release_year ?? ''} rated ${movie.vote_average.toFixed(1)} out of 10` : undefined}>
-            {meta.join(' · ')}
+            {yearAndRating.join(' · ')}
           </p>
         )}
         <div className="card__actions">
@@ -70,11 +72,12 @@ export function MovieCard({ movie, onShowDetails, onFindSimilar, vivid = false }
   );
 }
 
+/** A grid of movie cards. */
 export function MovieGrid({ movies, onShowDetails, onFindSimilar, vivid = false }) {
   return (
     <ul className="grid">
-      {movies.map((m) => (
-        <MovieCard key={m.tmdb_id} movie={m} onShowDetails={onShowDetails} onFindSimilar={onFindSimilar} vivid={vivid} />
+      {movies.map((movie) => (
+        <MovieCard key={movie.tmdb_id} movie={movie} onShowDetails={onShowDetails} onFindSimilar={onFindSimilar} vivid={vivid} />
       ))}
     </ul>
   );
@@ -84,8 +87,8 @@ export function MovieGrid({ movies, onShowDetails, onFindSimilar, vivid = false 
 export function SkeletonGrid({ count = 8 }) {
   return (
     <ul className="grid" aria-hidden="true">
-      {Array.from({ length: count }, (_, i) => (
-        <li key={i} className="card card--skeleton">
+      {Array.from({ length: count }, (_, position) => (
+        <li key={position} className="card card--skeleton">
           <div className="poster skeleton" />
           <div className="skeleton skeleton--line" />
           <div className="skeleton skeleton--line skeleton--short" />

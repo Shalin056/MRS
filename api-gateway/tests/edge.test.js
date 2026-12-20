@@ -104,19 +104,19 @@ describe('G6 recommendation service failures', () => {
   });
   it('turns a crash (500) into 502 ML_SERVICE_ERROR', async () => {
     const ml = failing(async () => new Response('Internal Server Error', { status: 500 }));
-    await assert.rejects(ml.get('/x'), (e) => e.status === 502 && e.code === 'ML_SERVICE_ERROR');
+    await assert.rejects(ml.get('/x'), (error) => error.status === 502 && error.code === 'ML_SERVICE_ERROR');
   });
   it('treats an unreadable success reply as an error, not as empty data', async () => {
     const ml = failing(async () => new Response('<html>proxy page</html>', { status: 200 }));
-    await assert.rejects(ml.get('/x'), (e) => e.code === 'ML_SERVICE_ERROR');
+    await assert.rejects(ml.get('/x'), (error) => error.code === 'ML_SERVICE_ERROR');
   });
   it('reports a timeout as 504 ML_SERVICE_TIMEOUT', async () => {
-    const ml = failing(async () => { const e = new Error('slow'); e.name = 'TimeoutError'; throw e; });
-    await assert.rejects(ml.get('/x'), (e) => e.status === 504 && e.code === 'ML_SERVICE_TIMEOUT');
+    const ml = failing(async () => { const error = new Error('slow'); error.name = 'TimeoutError'; throw error; });
+    await assert.rejects(ml.get('/x'), (error) => error.status === 504 && error.code === 'ML_SERVICE_TIMEOUT');
   });
   it('does not cache failures: the next call tries again', async () => {
-    let n = 0;
-    const ml = failing(async () => { n += 1; return n === 1 ? new Response('', { status: 500 }) : new Response('{"ok":1}'); });
+    let calls = 0;
+    const ml = failing(async () => { calls += 1; return calls === 1 ? new Response('', { status: 500 }) : new Response('{"ok":1}'); });
     await assert.rejects(ml.get('/x'));
     assert.deepEqual(await ml.get('/x'), { ok: 1 });
   });
@@ -125,17 +125,17 @@ describe('G6 recommendation service failures', () => {
     assert.notDeepEqual(await ml.get('/a?page=1'), await ml.get('/a?page=2'));
   });
   it('expires cached answers after the TTL', async () => {
-    let n = 0;
-    const ml = createMlClient({ baseUrl: 'http://ml', timeoutMs: 50, cacheTtlMs: 20, cacheMaxEntries: 10, fetchImpl: async () => new Response(JSON.stringify({ n: ++n })) });
+    let calls = 0;
+    const ml = createMlClient({ baseUrl: 'http://ml', timeoutMs: 50, cacheTtlMs: 20, cacheMaxEntries: 10, fetchImpl: async () => new Response(JSON.stringify({ calls: ++calls })) });
     await ml.get('/x');
-    await new Promise((r) => setTimeout(r, 40));
-    assert.deepEqual(await ml.get('/x'), { n: 2 });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.deepEqual(await ml.get('/x'), { calls: 2 });
   });
   it('never caches the health check', async () => {
-    let n = 0;
-    const ml = failing(async () => new Response(JSON.stringify({ n: ++n })));
+    let calls = 0;
+    const ml = failing(async () => new Response(JSON.stringify({ calls: ++calls })));
     await ml.get('/health', { useCache: false });
-    assert.deepEqual(await ml.get('/health', { useCache: false }), { n: 2 });
+    assert.deepEqual(await ml.get('/health', { useCache: false }), { calls: 2 });
   });
 });
 
@@ -194,7 +194,7 @@ describe('G7 safety and housekeeping', () => {
   });
   it('does not rate limit the health check', async () => {
     const app = appWith({ get: async () => ({ status: 'ok' }) }, { rateLimit: { windowMs: 60_000, max: 1 } });
-    for (let i = 0; i < 3; i += 1) assert.equal((await request(app).get('/health')).status, 200);
+    for (let attempt = 0; attempt < 3; attempt += 1) assert.equal((await request(app).get('/health')).status, 200);
   });
 });
 
@@ -202,19 +202,19 @@ describe('G8 settings', () => {
   it('uses the settings it is given, not the machine environment', () => {
     process.env.RATE_LIMIT_MAX = '7';
     try {
-      const c = loadConfig({ GATEWAY_PORT: '9999', RATE_LIMIT_MAX: '5', CACHE_TTL_SECONDS: '30' });
-      assert.equal(c.port, 9999);
-      assert.equal(c.rateLimit.max, 5);
-      assert.equal(c.cache.responseTtlMs, 30_000);
+      const config = loadConfig({ GATEWAY_PORT: '9999', RATE_LIMIT_MAX: '5', CACHE_TTL_SECONDS: '30' });
+      assert.equal(config.port, 9999);
+      assert.equal(config.rateLimit.max, 5);
+      assert.equal(config.cache.responseTtlMs, 30_000);
     } finally {
       delete process.env.RATE_LIMIT_MAX;
     }
   });
   it('uses defaults for missing or blank settings', () => {
-    const c = loadConfig({ GATEWAY_PORT: '  ', LOG_LEVEL: '' });
-    assert.equal(c.port, 4000);
-    assert.equal(c.logLevel, 'info');
-    assert.deepEqual(c.corsOrigins, ['http://localhost:5173']);
+    const config = loadConfig({ GATEWAY_PORT: '  ', LOG_LEVEL: '' });
+    assert.equal(config.port, 4000);
+    assert.equal(config.logLevel, 'info');
+    assert.deepEqual(config.corsOrigins, ['http://localhost:5173']);
   });
   for (const [name, value, why] of [
     ['RATE_LIMIT_MAX', 'abc', /not a whole number/],
@@ -230,9 +230,9 @@ describe('G8 settings', () => {
     });
   }
   it("accepts Python's log level names and cleans up URLs and origins", () => {
-    const c = loadConfig({ LOG_LEVEL: 'WARNING', ML_SERVICE_URL: 'http://ml:8000/', CORS_ORIGINS: 'http://a.test, http://b.test,' });
-    assert.equal(c.logLevel, 'warn');
-    assert.equal(c.ml.baseUrl, 'http://ml:8000');
-    assert.deepEqual(c.corsOrigins, ['http://a.test', 'http://b.test']);
+    const config = loadConfig({ LOG_LEVEL: 'WARNING', ML_SERVICE_URL: 'http://ml:8000/', CORS_ORIGINS: 'http://a.test, http://b.test,' });
+    assert.equal(config.logLevel, 'warn');
+    assert.equal(config.ml.baseUrl, 'http://ml:8000');
+    assert.deepEqual(config.corsOrigins, ['http://a.test', 'http://b.test']);
   });
 });

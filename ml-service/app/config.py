@@ -1,4 +1,9 @@
-"""Configuration, read once from environment variables (12-factor style)."""
+"""The service's settings, read once from environment variables.
+
+Every setting has a sensible default, so nothing needs to be set to run it
+locally. A setting with a bad value stops the service at start-up with a clear
+message, instead of causing strange behaviour later.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +15,7 @@ from pipeline.paths import ARTIFACTS_DIR
 
 
 def _number(name: str, default, kind, low, high):
+    """Read a number setting. `kind` is int or float; it must be between low and high."""
     raw = os.getenv(name)
     if raw is None or raw.strip() == "":
         return default
@@ -36,13 +42,13 @@ class Settings:
 
     artifacts_dir: Path
     log_level: str
-    # Weight of the content score in the hybrid blend (the rest is collaborative).
+    # Weight of "story & cast" in Best picks: fans score + this x story score.
     hybrid_content_weight: float
     # How many ranked results a recommendation list can page through.
     max_results: int
     default_page_size: int
     max_page_size: int
-    # Size of the in-process LRU cache of computed recommendation lists.
+    # How many recommendation lists to remember (the least recently used are forgotten first).
     cache_size: int
     # Where poster/backdrop images are served from (TMDB's image CDN).
     image_base_url: str

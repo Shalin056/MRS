@@ -1,4 +1,5 @@
-"""Movie catalog: id lookup, title search and conversion to API models."""
+"""The movie catalog: finding a movie by id, searching by title, and turning a
+movie into the JSON the API sends back."""
 
 from __future__ import annotations
 
@@ -14,17 +15,21 @@ from ..errors import MovieNotFound
 
 
 def normalize_title(text: str) -> str:
-    """Lower-case, strip accents, punctuation -> space: 'Amélie!' -> 'amelie',
-    'WALL·E' and 'Wall-E' -> 'wall e'. Letters of every script are kept, so
-    '千と千尋の神隠し' stays searchable."""
+    """Make titles easy to compare: lower-case, no accents, punctuation becomes a space.
+
+    'Amélie!' -> 'amelie', and both 'WALL·E' and 'Wall-E' -> 'wall e'.
+    Letters of every alphabet are kept, so '千と千尋の神隠し' stays searchable.
+    """
     text = unicodedata.normalize("NFKC", text)
-    text = "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
-    text = re.sub(r"[\W_]+", " ", text.casefold())
+    # Split letters from their accents ("é" -> "e" + "´"), then drop the accents.
+    without_accents = "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+    text = re.sub(r"[\W_]+", " ", without_accents.casefold())  # anything not a letter or digit -> space
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _clean(value):
-    """Convert pandas/numpy scalars (incl. NA) to plain JSON-friendly values."""
+def plain_value(value):
+    """Turn a pandas/numpy value into a plain Python one (missing values become None),
+    so it can be sent as JSON."""
     if value is None or value is pd.NA or value is pd.NaT:
         return None
     if isinstance(value, float) and math.isnan(value):
@@ -34,10 +39,26 @@ def _clean(value):
     return value
 
 
+def match_rank(title: str, query: str) -> int | None:
+    """How well a (normalized) title matches the search, 0 = best, None = no match."""
+    if not title:
+        return None
+    if title == query:
+        return 0  # exactly the title
+    if title.startswith(query):
+        return 1  # the title starts with it
+    if f" {query}" in f" {title}":
+        return 2  # one of the words starts with it
+    if query in title:
+        return 3  # it appears somewhere
+    return None
+
+
 class Catalog:
-    """The movie table plus fast lookups: id -> row, title search, and
-    conversion of a row into the JSON the API returns (with image URLs).
-    Rows are in the same order as the content vectors.
+    """The table of movies (one row per movie), plus quick look-ups.
+
+    The rows are in the same order as the story & cast model, so "row 5" means
+    the same movie everywhere.
     """
 
     def __init__(
@@ -47,121 +68,120 @@ class Catalog:
         image_base_url: str = "https://image.tmdb.org/t/p",
     ):
         self.frame = frame.reset_index(drop=True)
-        self._image_base = image_base_url.rstrip("/")
         self.ids = self.frame["tmdb_id"].to_numpy()
-        self._row_by_id = {int(tmdb_id): i for i, tmdb_id in enumerate(self.ids)}
-        self._norm_titles = self.frame["title"].map(normalize_title).tolist()
-        # Also match the original-language title ("Le Fabuleux Destin d'Amélie
-        # Poulain", "千と千尋の神隠し"); empty when it equals the English title.
-        if "original_title" in self.frame:
-            originals = self.frame["original_title"]
-        else:
-            originals = pd.Series([""] * len(self.frame))
-        self._norm_originals = [
-            "" if (o := normalize_title(str(t or ""))) == n else o
-            for t, n in zip(originals, self._norm_titles, strict=True)
-        ]
-        # Popularity (vote count) breaks ties in search, so 'Avatar' beats obscure matches.
-        self._popularity = self.frame["vote_count"].fillna(0).astype(float).to_numpy()
+        self._image_base = image_base_url.rstrip("/")
+        self._row_of_id = {int(tmdb_id): row for row, tmdb_id in enumerate(self.ids)}
+        self.genres = sorted({genre for genres in self.frame["genres"] for genre in genres})
 
-        self._ratings = {}
+        # Titles prepared for searching.
+        self._search_titles = [normalize_title(title) for title in self.frame["title"]]
+        self._search_originals = self._original_titles()
+        # How many votes each movie has: in search, the better-known movie wins a tie.
+        self._vote_counts = self.frame["vote_count"].fillna(0).astype(float).to_numpy()
+
+        # MovieLens average rating and number of ratings, by TMDB id.
+        self._fan_ratings = {}
         if popularity is not None:
-            for row in popularity.itertuples(index=False):
-                count = _clean(row.rating_count)
-                if count:  # movies newer than MovieLens have no fan ratings
-                    self._ratings[int(row.tmdb_id)] = (float(row.rating_mean), int(count))
+            for movie in popularity.itertuples(index=False):
+                count = plain_value(movie.rating_count)
+                if count:  # movies newer than the MovieLens data have no ratings
+                    self._fan_ratings[int(movie.tmdb_id)] = (float(movie.rating_mean), int(count))
 
-        self.genres = sorted({g for genres in self.frame["genres"] for g in genres})
+    def _original_titles(self) -> list[str]:
+        """Original-language titles prepared for searching ("Le Fabuleux Destin
+        d'Amélie Poulain"), or "" when it is the same as the English title."""
+        if "original_title" not in self.frame:
+            return [""] * len(self.frame)
+        originals = []
+        for original, english in zip(self.frame["original_title"], self._search_titles, strict=True):
+            original = normalize_title(str(original or ""))
+            originals.append("" if original == english else original)
+        return originals
 
     def __len__(self) -> int:
         return len(self.frame)
 
-    # ---- lookup ---------------------------------------------------------
+    # ---- look-up --------------------------------------------------------
     def row_of(self, tmdb_id: int) -> int:
-        """Catalog row of a TMDB id; raises MovieNotFound if it isn't in the catalog."""
-        try:
-            return self._row_by_id[int(tmdb_id)]
-        except KeyError:
-            raise MovieNotFound(tmdb_id) from None
+        """The catalog row of a movie. Raises MovieNotFound if it isn't in the catalog."""
+        if int(tmdb_id) not in self._row_of_id:
+            raise MovieNotFound(tmdb_id)
+        return self._row_of_id[int(tmdb_id)]
 
     def has(self, tmdb_id: int) -> bool:
-        """Whether a TMDB id is in the catalog."""
-        return int(tmdb_id) in self._row_by_id
+        """Whether a movie is in the catalog."""
+        return int(tmdb_id) in self._row_of_id
 
-    def _image(self, size: str, path) -> str | None:
-        path = _clean(path)
-        return f"{self._image_base}/{size}{path}" if path else None
+    def _image_url(self, size: str, path) -> str | None:
+        """Full TMDB image address, e.g. https://image.tmdb.org/t/p/w500/abc.jpg (None if no image)."""
+        path = plain_value(path)
+        if not path:
+            return None
+        return f"{self._image_base}/{size}{path}"
 
     def summary(self, row: int) -> dict:
-        """The short form of a movie used in every list (title, year, genres, poster...)."""
-        r = self.frame.iloc[row]
+        """The short form of a movie, used in every list."""
+        movie = self.frame.iloc[row]
         return {
-            "tmdb_id": int(r["tmdb_id"]),
-            "title": r["title"],
-            "release_year": _clean(r["release_year"]),
-            "genres": list(r["genres"]),
-            "vote_average": _clean(r["vote_average"]),
-            "poster_url": self._image("w500", r.get("poster_path")),
+            "tmdb_id": int(movie["tmdb_id"]),
+            "title": movie["title"],
+            "release_year": plain_value(movie["release_year"]),
+            "genres": list(movie["genres"]),
+            "vote_average": plain_value(movie["vote_average"]),
+            "poster_url": self._image_url("w500", movie.get("poster_path")),
         }
 
     def details(self, tmdb_id: int) -> dict:
-        """Everything about one movie for the details pop-up; raises MovieNotFound."""
+        """Everything about one movie, for the details pop-up. Raises MovieNotFound."""
         row = self.row_of(tmdb_id)
-        r = self.frame.iloc[row]
-        rating_mean, rating_count = self._ratings.get(int(tmdb_id), (None, None))
-        runtime = _clean(r["runtime"])
+        movie = self.frame.iloc[row]
+        rating_mean, rating_count = self._fan_ratings.get(int(tmdb_id), (None, None))
+        runtime = plain_value(movie["runtime"])
         return {
             **self.summary(row),
-            "overview": r["overview"],
-            "tagline": r["tagline"],
+            "overview": movie["overview"],
+            "tagline": movie["tagline"],
             "runtime": int(runtime) if runtime else None,
-            "original_language": r["original_language"],
-            "cast": [dict(c) for c in r["cast"]],
-            "directors": list(r["directors"]),
-            "writers": list(r["writers"]),
-            "production_companies": list(r["production_companies"]),
-            "keywords": list(r["keywords"]),
-            "vote_count": _clean(r["vote_count"]),
+            "original_language": movie["original_language"],
+            "cast": [dict(person) for person in movie["cast"]],
+            "directors": list(movie["directors"]),
+            "writers": list(movie["writers"]),
+            "production_companies": list(movie["production_companies"]),
+            "keywords": list(movie["keywords"]),
+            "vote_count": plain_value(movie["vote_count"]),
             "rating_mean": round(rating_mean, 2) if rating_mean is not None else None,
             "rating_count": rating_count,
-            "backdrop_url": self._image("w1280", r.get("backdrop_path")),
+            "backdrop_url": self._image_url("w1280", movie.get("backdrop_path")),
         }
 
     # ---- search ---------------------------------------------------------
-    def search(self, query: str, limit: int = 10) -> tuple[list[int], list[str]]:
-        """Return (matching rows, did-you-mean titles).
+    def search(self, text: str, limit: int = 10) -> tuple[list[int], list[str]]:
+        """Find movies by title. Returns (matching rows, "did you mean" titles).
 
-        Ranking: exact title > title starts with query > a word starts with
-        query > query appears anywhere; ties broken by popularity.
+        Best matches first (see match_rank); among equal matches, the movie
+        with more votes comes first, so 'Avatar' beats obscure titles.
+        "Did you mean" titles are only given when nothing matched.
         """
-        q = normalize_title(query)
-        if not q:
+        query = normalize_title(text)
+        if not query:
             return [], []
 
-        def rank_of(title: str) -> int | None:
-            if not title:
-                return None
-            if title == q:
-                return 0
-            if title.startswith(q):
-                return 1
-            if f" {q}" in f" {title}":
-                return 2
-            if q in title:
-                return 3
-            return None
-
-        scored: list[tuple[int, float, int]] = []
-        for row, (title, original) in enumerate(zip(self._norm_titles, self._norm_originals, strict=True)):
-            ranks = [r for r in (rank_of(title), rank_of(original)) if r is not None]
+        matches = []  # (rank, minus vote count, row): sorting puts the best first
+        for row in range(len(self.frame)):
+            # A movie matches if its English or its original title matches; the better match counts.
+            ranks = []
+            for title in (self._search_titles[row], self._search_originals[row]):
+                rank = match_rank(title, query)
+                if rank is not None:
+                    ranks.append(rank)
             if ranks:
-                scored.append((min(ranks), -self._popularity[row], row))
-
-        scored.sort()
-        rows = [row for _, _, row in scored[:limit]]
+                matches.append((min(ranks), -self._vote_counts[row], row))
+        matches.sort()
+        rows = [row for _rank, _votes, row in matches[:limit]]
         if rows:
             return rows, []
 
-        close = difflib.get_close_matches(q, self._norm_titles, n=5, cutoff=0.6)
-        suggestions = [self.frame.iloc[self._norm_titles.index(t)]["title"] for t in close]
+        # Nothing matched: suggest up to 5 titles that are spelled almost the same.
+        close_titles = difflib.get_close_matches(query, self._search_titles, n=5, cutoff=0.6)
+        suggestions = [self.frame.iloc[self._search_titles.index(title)]["title"] for title in close_titles]
         return [], suggestions

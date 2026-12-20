@@ -1,6 +1,11 @@
+// The whole website: the top bar with its tabs, the current screen, the
+// details pop-up and the footer. Which screen shows comes from the page
+// address (see lib/address.js).
 import { useEffect, useState } from 'react';
+import { api } from './api/client.js';
 import { MovieDetails } from './components/MovieDetails.jsx';
 import { arrowKeyHandler } from './hooks/useArrowKeys.js';
+import { usePageAddress } from './lib/address.js';
 import { usePosterColour } from './lib/posterColour.js';
 import { MemoirProvider, useMemoir } from './memoir/MemoirContext.jsx';
 import { MemoirView } from './views/MemoirView.jsx';
@@ -12,49 +17,93 @@ const TABS = [
   { id: 'memoir', label: 'My memoir' },
   { id: 'popular', label: 'Top rated' },
 ];
+const SITE_NAME = 'Memoirly';
 
 /**
- * Sets the two CSS variables the noir theme is built on:
- * --memoir (0..1): how much colour the whole site has, from the memoir size;
+ * Sets the two CSS variables the black-and-white theme is built on:
+ * --memoir (0 to 1): how much colour the whole site has, from the memoir size;
  * --accent: the main colour of the movie in focus (the picked one, else the
  *   latest one added to the memoir). Without one the accent stays silver.
  */
 function useNoirTheme(focusPoster) {
   const { items, level } = useMemoir();
-  const latest = [...items].reverse().find((m) => m.poster_url);
-  const focus = usePosterColour(focusPoster);
-  const remembered = usePosterColour(latest?.poster_url);
-  const accent = focus ?? remembered;
+  const latestWithPoster = [...items].reverse().find((movie) => movie.poster_url);
+  const focusColour = usePosterColour(focusPoster);
+  const memoirColour = usePosterColour(latestWithPoster?.poster_url);
+  const accent = focusColour ?? memoirColour;
 
   useEffect(() => {
-    const root = document.documentElement.style;
-    root.setProperty('--memoir', String(level));
-    if (accent) root.setProperty('--accent', accent);
-    else root.removeProperty('--accent');
+    const style = document.documentElement.style;
+    style.setProperty('--memoir', String(level));
+    if (accent) style.setProperty('--accent', accent);
+    else style.removeProperty('--accent');
   }, [level, accent]);
+}
+
+/** Only the fields a movie needs to be shown at the top of Discover. */
+function shortMovie(movie) {
+  return { tmdb_id: movie.tmdb_id, title: movie.title, release_year: movie.release_year, poster_url: movie.poster_url };
+}
+
+/**
+ * The movie the address points to (e.g. /movie/155). When we arrive by a
+ * shared link or a refresh, we only know its id, so its title and poster are
+ * loaded. A movie that doesn't exist sends the visitor back to the start.
+ */
+function usePickedMovie(movieId, goHome, setMessage) {
+  const [movie, setMovie] = useState(null);
+
+  useEffect(() => {
+    if (!movieId) return undefined;
+    if (movie?.tmdb_id === movieId) return undefined; // already known
+    const controller = new AbortController();
+    api
+      .movie(movieId, { signal: controller.signal })
+      .then((found) => setMovie(shortMovie(found)))
+      .catch((error) => {
+        if (error.name === 'AbortError') return;
+        setMessage(error.message);
+        // Only leave the page if the movie really doesn't exist; for other
+        // problems (e.g. the server is busy) a refresh may work, so stay.
+        if (error.code === 'MOVIE_NOT_FOUND') goHome();
+      });
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [movieId]);
+
+  // Only return the movie if it is the one the address asks for.
+  return [movie?.tmdb_id === movieId ? movie : null, setMovie];
 }
 
 function Site() {
   const memoir = useMemoir();
-  const [tab, setTab] = useState('discover');
-  const [movie, setMovie] = useState(null);
-  const [strategy, setStrategy] = useState('hybrid');
+  const { page, goTo } = usePageAddress();
   const [detailsId, setDetailsId] = useState(null);
+  const goHome = () => goTo({ tab: 'discover' });
+  const backToStart = () => goTo({ tab: 'discover' }, { replace: true });
+  const [movie, setMovie] = usePickedMovie(page.movieId, backToStart, memoir.setMessage);
 
-  useNoirTheme(tab === 'discover' ? movie?.poster_url : null);
+  useNoirTheme(page.tab === 'discover' ? movie?.poster_url : null);
+
+  // The browser tab's title, e.g. "Movies like Up · Memoirly".
+  useEffect(() => {
+    const titles = { memoir: 'My memoir', popular: 'Top rated' };
+    let title = titles[page.tab];
+    if (page.tab === 'discover' && movie) title = `Movies like ${movie.title}`;
+    document.title = title ? `${title} · ${SITE_NAME}` : `${SITE_NAME} · Your taste, remembered`;
+  }, [page.tab, movie]);
 
   // "More like this" from anywhere jumps to Discover for that movie.
-  const findSimilar = (m) => {
-    setMovie({ tmdb_id: m.tmdb_id, title: m.title, release_year: m.release_year, poster_url: m.poster_url });
+  const findSimilar = (picked) => {
+    setMovie(shortMovie(picked)); // we already have its details: no need to load them
     setDetailsId(null);
-    setTab('discover');
+    goTo({ tab: 'discover', movieId: picked.tmdb_id, strategy: page.strategy });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const showDetails = (m) => setDetailsId(m.tmdb_id);
-  const goHome = () => {
-    setMovie(null);
-    setTab('discover');
-  };
+  // Switching the kind of suggestions doesn't add a Back step.
+  const changeStrategy = (strategy) => goTo({ ...page, strategy }, { replace: true });
+  const changeTab = (tab) => goTo({ tab });
+  const showDetails = (picked) => setDetailsId(picked.tmdb_id);
 
   return (
     <>
@@ -64,20 +113,25 @@ function Site() {
             <span className="brand__mark" aria-hidden="true">M</span>
             <span>Memoir<em>ly</em></span>
           </button>
-          <nav className="tabs" role="tablist" aria-label="Ways to find movies" onKeyDown={arrowKeyHandler(TABS.map((t) => t.id), tab, setTab)}>
-            {TABS.map((t) => (
+          <nav
+            className="tabs"
+            role="tablist"
+            aria-label="Ways to find movies"
+            onKeyDown={arrowKeyHandler(TABS.map((tab) => tab.id), page.tab, changeTab)}
+          >
+            {TABS.map((tab) => (
               <button
-                key={t.id}
+                key={tab.id}
                 type="button"
                 role="tab"
-                data-id={t.id}
-                aria-selected={tab === t.id}
-                tabIndex={tab === t.id ? 0 : -1}
-                className={tab === t.id ? 'is-active' : ''}
-                onClick={() => setTab(t.id)}
+                data-id={tab.id}
+                aria-selected={page.tab === tab.id}
+                tabIndex={page.tab === tab.id ? 0 : -1}
+                className={page.tab === tab.id ? 'is-active' : ''}
+                onClick={() => changeTab(tab.id)}
               >
-                {t.label}
-                {t.id === 'memoir' && memoir.items.length > 0 && (
+                {tab.label}
+                {tab.id === 'memoir' && memoir.items.length > 0 && (
                   <span className="tabs__count" aria-hidden="true">{memoir.items.length}</span>
                 )}
               </button>
@@ -87,11 +141,17 @@ function Site() {
       </header>
 
       <main className="page">
-        {tab === 'discover' && (
-          <SimilarView movie={movie} strategy={strategy} onSelectMovie={findSimilar} onStrategy={setStrategy} onShowDetails={showDetails} />
+        {page.tab === 'discover' && (
+          <SimilarView
+            movie={movie}
+            strategy={page.strategy}
+            onSelectMovie={findSimilar}
+            onStrategy={changeStrategy}
+            onShowDetails={showDetails}
+          />
         )}
-        {tab === 'memoir' && <MemoirView onShowDetails={showDetails} onSelectMovie={findSimilar} />}
-        {tab === 'popular' && <PopularView onShowDetails={showDetails} onSelectMovie={findSimilar} />}
+        {page.tab === 'memoir' && <MemoirView onShowDetails={showDetails} onSelectMovie={findSimilar} />}
+        {page.tab === 'popular' && <PopularView onShowDetails={showDetails} onSelectMovie={findSimilar} />}
       </main>
 
       {memoir.message && (

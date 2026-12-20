@@ -12,9 +12,10 @@ Where the tests live:
 | Part | Test file | Tests |
 |---|---|---|
 | Data pipeline | `ml-service/tests/test_pipeline.py` | 18 |
-| Recommendation service | `ml-service/tests/test_edge_cases.py`, `test_api.py`, `test_catalog.py`, `test_evaluation.py` | 98 |
+| Recommendation service | `ml-service/tests/test_edge_cases.py`, `test_api.py`, `test_catalog.py`, `test_evaluation.py` | 99 |
 | API gateway | `api-gateway/tests/edge.test.js`, `app.test.js` | 71 |
-| Website | `client/src/test/edge.test.jsx`, `App.test.jsx`, `noir.test.jsx` | 32 |
+| Website | `client/src/test/edge.test.jsx`, `App.test.jsx`, `noir.test.jsx`, `address.test.jsx` | 39 |
+| Real browser | `client/e2e/site.spec.js` (Playwright; needs the site running) | 4 |
 
 Run them all with `npm test` from the repo root.
 
@@ -92,8 +93,8 @@ Run them all with `npm test` from the repo root.
 | R6 | "Fans also liked" for a film too new or too obscure | Clear "not enough ratings" error; "Best picks" falls back to story & cast and says so | ✅ 🔎 |
 | R7 | The same request twice | Exactly the same answer | ✅ |
 | R8 | A movie with no words the model knows | Empty list, no error, no `NaN` | ✅ |
-| R9 | Many movies with equal scores | They share a rank, so they can't tip the blend | ✅ |
-| R10 | Raw scores on different scales (fans' scores ~4x story scores) | Blended as percentile ranks, so both count equally | ✅ |
+| R9 | Scores on different scales, or all zero | Each list is divided by its own best score (best = 1); all-zero lists stay zero (no division by zero) | ✅ |
+| R10 | Blockbusters rated by almost everyone | Ratings are measured against each person's average, so they don't look similar to everything (Titanic + The Notebook get romances) | ✅ |
 | R11 | Sequels with near-identical descriptions | Can't take over the whole list (at most 4 of the top 10 Batman films for The Dark Knight) | ✅ |
 | R12 | One film showing up in almost every list (a "hub") | No film may appear in more than 3% of 600 random top-10 lists | ✅ |
 
@@ -124,7 +125,7 @@ Run them all with `npm test` from the repo root.
 | Id | Situation | What happens | |
 |---|---|---|---|
 | U1 | User 0, negative or unknown | Top-rated movies, flagged as a fallback | ✅ |
-| U2 | Someone who gave every movie the same rating (nothing to learn from) | Top-rated movies, flagged as a fallback | ✅ |
+| U2 | Someone with nothing to go on (no movie rated 3.5★ or more) | Top-rated movies, flagged as a fallback | ✅ |
 | U3 | Asking for 0 or more than 50 sample users | Rejected | ✅ |
 
 ### Errors and operations
@@ -194,6 +195,19 @@ Run them all with `npm test` from the repo root.
 | C20 | Very narrow screens (down to 263 px) | Nothing sticks out sideways; the paging row wraps | 🔎 |
 | C21 | Words like "collaborative", "hybrid", "algorithm" | Never shown anywhere on the page | ✅ |
 
+### Page addresses (Back, refresh, shared links)
+
+| Id | Situation | What happens | |
+|---|---|---|---|
+| A1 | Any of the site's addresses (`/`, `/movie/155`, `/movie/155?show=fans`, `/memoir`, `/top-rated`) | Opens that screen | ✅ |
+| A2 | A broken address (`/movie/abc`, `?show=nonsense`, `/no/such/page`) | The start page, or Best picks for an unknown `show` | ✅ |
+| A3 | Moving around and copying the address | Writing an address and reading it back gives the same screen | ✅ |
+| A4 | Opening a shared link to a movie | The movie, its suggestions and the chosen kind of suggestions appear | ✅ 🔎 |
+| A5 | Clicking tabs, then the browser's Back button | Each tab has its own address; Back returns to the previous screen | ✅ 🔎 |
+| A6 | A shared link to a movie that no longer exists | Back to the start page, with "We couldn't find that movie." | ✅ |
+| A7 | Refreshing on `/memoir` or `/top-rated` in Docker | nginx serves the website for every unknown path, so the same screen loads (real-browser test) | ✅ 🔎 |
+| A8 | The server is busy when a shared link is opened | The visitor stays on the page with a "try again" message (only a missing movie sends them back) | ✅ |
+
 ### The black-and-white look
 
 | Id | Situation | What happens | |
@@ -240,7 +254,7 @@ Being honest about what is *not* covered:
 7. **Lists stop at 100 results** (10 pages of 10). That's a deliberate limit.
 8. **Huge request headers** (over 16 KB) are refused by Node.js itself, with
    a plain-text 431 rather than our JSON error shape.
-9. **"Best picks" is less accurate than it could be.** The accuracy test
-   (`npm run eval`, see the handbook §28) scores its 50/50 blend at 19.0%
-   precision@10, below "Fans also liked" (49.9%) and a plain most-rated
-   list (39.0%). Tuning the blend is the next step.
+9. **The memoir doesn't use the movie links yet.** Personal picks (68.2%
+   precision@10, see the handbook §28) beat the memoir's method (45.6%), but
+   gave less sensible lists from only a few movies. Mixing the two is the
+   next step.

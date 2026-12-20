@@ -1,4 +1,7 @@
-"""HTTP routes. Thin layer: validate input, call the engine, shape the output.
+"""The web addresses (routes) the service answers.
+
+Each route only checks its inputs, asks the engine, and puts the answer in
+the right shape. All the real work happens in services/engine.py.
 
 Each route's docstring is its description on the interactive docs page
 (http://localhost:8000/docs). The gateway validates the same inputs first;
@@ -25,24 +28,24 @@ from .services.engine import Ranked, RecommendationEngine
 router = APIRouter()
 
 MAX_FAVOURITES = 10  # the most movies "Picks for you" accepts
-PageQ = Query(1, ge=1, le=100, description="1-based page number")
-SizeQ = Query(None, ge=1, le=50, description="Results per page (default 10)")
+PAGE_PARAMETER = Query(1, ge=1, le=100, description="1-based page number")
+PAGE_SIZE_PARAMETER = Query(None, ge=1, le=50, description="Results per page (default 10)")
 
 
-def _page_params(request: Request, page: int, page_size: int | None) -> tuple[int, int]:
-    """(page, page size), filling in the default size and capping it at the maximum."""
+def _page_size(request: Request, page_size: int | None) -> int:
+    """The page size asked for, or the default, but never more than the maximum."""
     settings = request.app.state.settings
     size = page_size or settings.default_page_size
-    return page, min(size, settings.max_page_size)
+    return min(size, settings.max_page_size)
 
 
-def _paginate(engine: RecommendationEngine, ranked: Ranked, page: int, size: int) -> tuple[list, dict]:
-    """Cut one page out of a ranked list; return (movies with scores, pagination info)."""
+def _one_page(engine: RecommendationEngine, ranked: Ranked, page: int, size: int) -> tuple[list, dict]:
+    """Cut one page out of a ranked list. Returns (movies with scores, page information)."""
     start = (page - 1) * size
-    chunk = ranked[start : start + size]
-    results = [{**engine.catalog.summary(row), "score": score} for row, score in chunk]
-    meta = {"page": page, "page_size": size, "total": len(ranked), "has_next": start + size < len(ranked)}
-    return results, meta
+    on_this_page = ranked[start : start + size]
+    movies = [{**engine.catalog.summary(row), "score": score} for row, score in on_this_page]
+    page_info = {"page": page, "page_size": size, "total": len(ranked), "has_next": start + size < len(ranked)}
+    return movies, page_info
 
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
@@ -82,16 +85,17 @@ def movie_details(tmdb_id: int, engine: RecommendationEngine = Depends(get_engin
 def popular(
     request: Request,
     genre: str | None = Query(None, max_length=40),
-    page: int = PageQ,
-    page_size: int | None = SizeQ,
+    page: int = PAGE_PARAMETER,
+    page_size: int | None = PAGE_SIZE_PARAMETER,
     engine: RecommendationEngine = Depends(get_engine),
 ):
     """Top rated movies (IMDb-style weighted TMDB votes), optionally for one genre."""
-    if genre and genre.lower() not in {g.lower() for g in engine.catalog.genres}:
+    known_genres = [name.lower() for name in engine.catalog.genres]
+    if genre and genre.lower() not in known_genres:
         raise UnknownGenre(genre)
-    page, size = _page_params(request, page, page_size)
-    results, meta = _paginate(engine, engine.popular(genre), page, size)
-    return {"strategy": "popular", "results": results, "pagination": meta}
+    size = _page_size(request, page_size)
+    results, page_info = _one_page(engine, engine.popular(genre), page, size)
+    return {"strategy": "popular", "results": results, "pagination": page_info}
 
 
 @router.get("/recommendations/for-movies", response_model=RecommendationResponse, tags=["recommendations"])
@@ -101,8 +105,8 @@ def for_favourite_movies(
         ..., pattern=rf"^\d+(,\d+){{0,{MAX_FAVOURITES - 1}}}$",
         description=f"Comma-separated TMDB ids of up to {MAX_FAVOURITES} movies the person loves",
     ),
-    page: int = PageQ,
-    page_size: int | None = SizeQ,
+    page: int = PAGE_PARAMETER,
+    page_size: int | None = PAGE_SIZE_PARAMETER,
     engine: RecommendationEngine = Depends(get_engine),
 ):
     """Suggestions for someone who loves all of these movies ("Picks for you").
@@ -111,13 +115,15 @@ def for_favourite_movies(
     known. The favourites themselves are never suggested.
     """
     tmdb_ids = [int(i) for i in ids.split(",")]
-    page, size = _page_params(request, page, page_size)
-    rec, ignored = engine.for_movies(tmdb_ids)
-    results, meta = _paginate(engine, rec.ranked, page, size)
-    sources = [engine.catalog.summary(engine.catalog.row_of(t)) for t in dict.fromkeys(tmdb_ids) if t not in ignored]
+    size = _page_size(request, page_size)
+    recommendation, ignored = engine.for_movies(tmdb_ids)
+    results, page_info = _one_page(engine, recommendation.ranked, page, size)
+    # The loved movies themselves (each once, unknown ones left out), shown above the results.
+    known_ids = [t for t in dict.fromkeys(tmdb_ids) if t not in ignored]
+    sources = [engine.catalog.summary(engine.catalog.row_of(t)) for t in known_ids]
     return {
         "strategy": "favourites", "sources": sources, "ignored_ids": ignored,
-        "fallback": rec.fallback, "results": results, "pagination": meta,
+        "fallback": recommendation.fallback, "results": results, "pagination": page_info,
     }
 
 
@@ -128,22 +134,23 @@ def similar_movies(
     request: Request,
     strategy: Strategy,
     tmdb_id: int,
-    page: int = PageQ,
-    page_size: int | None = SizeQ,
+    page: int = PAGE_PARAMETER,
+    page_size: int | None = PAGE_SIZE_PARAMETER,
     engine: RecommendationEngine = Depends(get_engine),
 ):
     """Movies like one movie: `content` (story & cast), `collaborative` (fans
     also liked) or `hybrid` (both). Hybrid falls back to content for movies
     without ratings and says so in `fallback`."""
-    page, size = _page_params(request, page, page_size)
-    rec = engine.similar(strategy, tmdb_id)
-    results, meta = _paginate(engine, rec.ranked, page, size)
+    size = _page_size(request, page_size)
+    recommendation = engine.similar(strategy, tmdb_id)
+    results, page_info = _one_page(engine, recommendation.ranked, page, size)
+    source_row = engine.catalog.row_of(tmdb_id)  # the movie the suggestions are for
     return {
         "strategy": strategy.value,
-        "source": engine.catalog.summary(rec.source_row),
-        "fallback": rec.fallback,
+        "source": engine.catalog.summary(source_row),
+        "fallback": recommendation.fallback,
         "results": results,
-        "pagination": meta,
+        "pagination": page_info,
     }
 
 
@@ -159,7 +166,7 @@ def user_profile(user_id: int, engine: RecommendationEngine = Depends(get_engine
     profile = engine.user_profile(user_id)
     if profile is None:
         raise UserNotFound(user_id)
-    profile["favourites"] = [{**engine.catalog.summary(r), "score": s} for r, s in profile["favourites"]]
+    profile["favourites"] = [{**engine.catalog.summary(row), "score": stars} for row, stars in profile["favourites"]]
     return profile
 
 
@@ -167,13 +174,16 @@ def user_profile(user_id: int, engine: RecommendationEngine = Depends(get_engine
 def recommendations_for_user(
     request: Request,
     user_id: int,
-    page: int = PageQ,
-    page_size: int | None = SizeQ,
+    page: int = PAGE_PARAMETER,
+    page_size: int | None = PAGE_SIZE_PARAMETER,
     engine: RecommendationEngine = Depends(get_engine),
 ):
     """Personal picks for a MovieLens user, from everything they rated.
     Unknown users get Top rated movies, with `fallback: "popular"`."""
-    page, size = _page_params(request, page, page_size)
-    rec = engine.for_user(user_id)
-    results, meta = _paginate(engine, rec.ranked, page, size)
-    return {"strategy": "personalised", "fallback": rec.fallback, "results": results, "pagination": meta}
+    size = _page_size(request, page_size)
+    recommendation = engine.for_user(user_id)
+    results, page_info = _one_page(engine, recommendation.ranked, page, size)
+    return {
+        "strategy": "personalised", "fallback": recommendation.fallback,
+        "results": results, "pagination": page_info,
+    }

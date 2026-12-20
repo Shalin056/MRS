@@ -100,6 +100,17 @@ Horror, Romance...).
 
 Clicking the **Memoirly** logo always brings you back to the start.
 
+**Page addresses.** Every screen has its own address, so the browser's Back
+and Forward buttons, refreshing, and sharing a link all work:
+
+| Address | Shows |
+|---|---|
+| `/` | Discover, nothing picked yet |
+| `/movie/155` | Discover, movies like *The Dark Knight* (155 is its TMDB id) |
+| `/movie/155?show=story` | ...with "Similar story & cast" selected (`fans` for "Fans also liked") |
+| `/memoir` | My memoir |
+| `/top-rated` | Top rated |
+
 **The black-and-white look.** The site is styled like an old noir film:
 near-black background, posters in black and white, light film grain. Colour
 comes back in two ways:
@@ -341,7 +352,10 @@ File: `ml-service/pipeline/build_collaborative.py`. Run: `python -m pipeline.bui
 
 Outputs: `ratings_matrix.npz` and `popularity.parquet`.
 
-`python -m pipeline.build_all` runs steps 1 and 2 (33 seconds).
+Then `python -m pipeline.build_movie_links` learns the "movie links" used by
+Personal picks (§16) from the same ratings, in about 20 seconds.
+
+`python -m pipeline.build_all` runs all of these steps (about a minute).
 
 ## 10. The model files
 
@@ -353,6 +367,7 @@ downloading any dataset:
 | `catalog.parquet` | The 10,287 movies and everything the website shows | 6.1 MB |
 | `content_vectors.npz` | 10,287 × 5,000 TF-IDF numbers (only non-zeros stored) | 1.7 MB |
 | `ratings_matrix.npz` | 7,658 × 10,773 ratings in half-stars | 16.5 MB |
+| `movie_links.npz` | The 200 strongest "movie links" of each rated movie, for Personal picks (§16) | 8 MB |
 | `popularity.parquet` | "Top rated" score and MovieLens averages for every movie | 0.25 MB |
 | `manifest.json` | How and when each file was built: sources, settings, counts | 1 KB |
 | `evaluation.json` | The latest accuracy-test results (§28). Not loaded by the service. | 2 KB |
@@ -417,10 +432,21 @@ The chosen movie itself is always removed from its own results.
 
 **Idea:** two movies are similar if the *same people* rated them in the same way.
 
-Each movie becomes a vector of the ratings that the 10,773 people gave it
-(0 where they didn't rate it). Then exactly the same cosine similarity as
-above. If most people who gave *The Dark Knight* 5 stars also gave
-*Inception* 5 stars, those two vectors point the same way.
+Each movie becomes a list of the ratings that the 10,773 people gave it.
+First, each rating is measured against **that person's own average**: someone
+who gives everything 4 stars meant nothing special by a 4, but a 5 from them
+is real praise, and a 3 is a thumbs-down. So a rating becomes "+1" (liked it
+more than usual) or "−1" (liked it less), and movies a person didn't rate
+are simply left out.
+
+Then exactly the same cosine similarity as above. If most people who gave
+*The Dark Knight* more stars than usual also did so for *Inception*, those two
+lists point the same way.
+
+Why measure against each person's average? Without it, blockbusters that
+almost everyone rated look similar to *everything*: fans of *Titanic* and
+*The Notebook* were offered *The Matrix* and *Gladiator*. With it, they get
+*Ghost*, *Pretty Woman* and *Sleepless in Seattle*.
 
 This finds connections that words can't, e.g. two very different films that
 appeal to the same audience. Its weakness: it knows nothing about a movie
@@ -430,22 +456,26 @@ button to switch to "Similar story & cast".
 
 ## 13. Best picks (hybrid)
 
-**Idea:** ask both methods, and give each an equal say.
+**Idea:** let what fans loved lead, and use story & cast to lift movies of
+the same kind.
 
-The two methods' scores can't simply be added: "Fans also liked" scores are
-typically about 4 times larger than "Similar story" scores, so they would
-drown the other out. (Before this was fixed, *Titanic + The Notebook* got
-*Gladiator* and *The Matrix*.)
+The two methods' scores are on different scales, so each list is first
+divided by its own highest score: the best match in each list gets 1.0.
+Then:
 
-So each method's scores are first turned into **percentile ranks**: the
-best-matching movie gets 1.0, the median movie 0.5, the worst 0. Movies with
-exactly equal scores share the same rank. Then:
+> Best picks score = fans score + 0.5 × story & cast score
 
-> Best picks score = 0.5 × story rank + 0.5 × fans rank
+The 0.5 is a setting (`HYBRID_CONTENT_WEIGHT`). The accuracy test (§28) and
+a set of sense checks (do romance fans get romances? do Pixar fans get
+animation?) chose it: it finds hidden favourites almost as well as fans
+alone (45.6% vs 46.0%) while keeping suggestions of the same kind and a bit
+more varied.
 
-The 0.5 is a setting (`HYBRID_CONTENT_WEIGHT`). A movie near the top of
-*both* lists wins. The accuracy test in §28 shows the trade-off this makes:
-more story & cast means more variety but fewer hits.
+*An earlier version* turned both lists into **ranks** across all 10,000
+movies and averaged them 50/50. That gave an obscure look-alike film the
+same weight as a film fans actually loved, and only 19% of its suggestions
+were hidden favourites. Scaling the scores instead of ranking them, and
+letting fans lead, raised that to 45.6%.
 
 **If the movie has no ratings** (e.g. a 2025 film), Best picks uses story &
 cast alone and the site shows: *"Not many people have rated this movie yet,
@@ -453,9 +483,10 @@ so these are based on its story, genre and cast."*
 
 ## 14. Suggestions from your memoir
 
-You give 1 to 10 movies. For each one, compute both percentile-rank lists as
-in Best picks. Average the story ranks over all favourites, average the fans
-ranks over the favourites that have ratings, then blend 50/50. A movie that is
+You give 1 to 10 movies. For each one, compute both lists of scores as in
+Best picks. Average the story scores over all favourites, average the fans
+scores over the favourites that have ratings, then mix them exactly like Best
+picks. A movie that is
 fairly close to *all* your favourites beats one that is very close to just
 one of them. Your favourites themselves are never suggested.
 
@@ -488,12 +519,31 @@ The genre filter keeps only movies of that genre, in the same order.
 ## 16. Personal picks for MovieLens users (API only)
 
 The API can also recommend for one of the 10,773 MovieLens people (it is not
-used by the website, since visitors don't have a MovieLens id). It takes
-everything that person rated, subtracts their own average (so their likes
-count positive and dislikes negative, even for a harsh rater), and scores
-every movie by how similar it is to what they liked minus what they disliked.
-Movies they already rated are excluded. Unknown people, or someone who gave
-every movie the same rating (nothing to learn from), get Top rated instead.
+used by the website, since visitors don't have a MovieLens id).
+
+It uses **movie links**, learned once by `pipeline/build_movie_links.py`. A
+movie link is a number that says how strongly loving one movie predicts
+loving another: "people who loved *Toy Story* usually also loved *Finding
+Nemo*" becomes a strong link from one to the other. A person's score for a
+movie is simply the sum of the links from every movie they loved (3.5 stars
+or more). Movies they already rated are excluded.
+
+The links are learned with a method called **EASE** (Harald Steck, 2019).
+Unlike the "Fans also liked" similarity, which compares two movies at a
+time, EASE looks at all movies together. So it learns, for example, that
+loving *both* *The Lord of the Rings* 1 and 2 says more than either alone,
+and it doesn't count the same evidence twice. In short:
+
+1. Make a table: 1 where a person loved a movie, otherwise 0.
+2. Count, for every pair of movies, how many people loved both.
+3. Turn those counts into link strengths by solving one equation (a matrix
+   inverse). A "smoothing" setting keeps links backed by few people weak.
+4. Keep each movie's 200 strongest links (8 MB instead of 235 MB, with almost
+   no loss).
+
+It finds more than twice as many hidden favourites as the method it replaced
+(68.2% vs 31.6%, §28). Unknown people, or someone who never gave 3.5 stars or
+more (nothing to go on), get Top rated instead.
 
 ## 17. Search
 
@@ -540,6 +590,7 @@ MRS/
 │       ├── App.jsx               Top bar, tabs, which view is shown, the colour theme
 │       ├── memoir/MemoirContext.jsx  The memoir: shared list, saving, colour level
 │       ├── lib/posterColour.js   Reads a poster's main colour
+│       ├── lib/address.js        Page addresses (/movie/155, /memoir...): Back, refresh, links
 │       ├── api/client.js         All calls to the API; error codes → friendly sentences
 │       ├── views/
 │       │   ├── SimilarView.jsx   "Discover" tab
@@ -558,6 +609,8 @@ MRS/
 │       │   └── useArrowKeys.js   Arrow-key movement in tabs and options
 │       ├── styles/theme.css      The black-and-white (noir) theme, responsive
 │       └── test/                 Website tests
+│   ├── e2e/                      Real-browser tests (Playwright, npm run e2e)
+│   ├── jsconfig.json             Type-check settings (npm run typecheck)
 │
 ├── api-gateway/                  THE PUBLIC API (Node.js + Express)
 │   ├── src/
@@ -571,6 +624,7 @@ MRS/
 │   │   └── lib/errors.js         The error type and common errors
 │   ├── tests/                    Gateway tests
 │   ├── eslint.config.js          Linter rules (npm run lint)
+│   ├── jsconfig.json             Type-check settings (npm run typecheck)
 │   └── Dockerfile
 │
 ├── ml-service/                   THE RECOMMENDATION SERVICE (Python + FastAPI)
@@ -585,18 +639,20 @@ MRS/
 │   │       ├── engine.py         Combines everything: the methods, blending, caching
 │   │       ├── catalog.py        Movie lookup, search, images, details
 │   │       ├── content.py        "Similar story & cast" maths
-│   │       └── collaborative.py  "Fans also liked" and personal picks maths
+│   │       └── collaborative.py  "Fans also liked" and Personal picks maths
 │   ├── pipeline/                 THE DATA PIPELINE (offline)
 │   │   ├── fetch_tmdb.py         Step 0: download from TMDB
 │   │   ├── build_content.py      Step 1: clean, catalog, TF-IDF
 │   │   ├── build_collaborative.py Step 2: ratings matrix, Top rated
-│   │   ├── build_all.py          Steps 1 + 2
+│   │   ├── build_movie_links.py  Step 3: the movie links for Personal picks
+│   │   ├── build_all.py          Steps 1 to 3
 │   │   ├── evaluate.py           The accuracy test (§28)
 │   │   ├── manifest.py           Writes manifest.json
 │   │   └── paths.py              Where every file lives
 │   ├── artifacts/                The model files (§10)
 │   ├── tests/                    Service and pipeline tests
 │   ├── ruff.toml                 Linter rules (ruff check .)
+│   ├── mypy.ini                  Type-check settings (python -m mypy)
 │   └── requirements*.txt, Dockerfile, pytest.ini
 │
 ├── data/                         Raw data (git-ignored) + how to get it
@@ -715,6 +771,14 @@ Where possible there is a way out: a "Show similar story & cast instead" or
 "Start a new list" button. A test checks that words like "collaborative",
 "hybrid" or "algorithm" never appear on the page.
 
+**Page addresses** (`lib/address.js`). `readAddress` turns an address into
+"which tab, which movie, which kind of suggestions", and `addressFor` does the
+opposite. Clicking a tab only changes the address; the page then shows
+whatever the address says. Arriving by a shared link, the site knows only
+the movie's id, so it loads the title and poster first. In Docker, nginx
+answers every unknown path with the website (`try_files ... /index.html`),
+so refreshing `/memoir` works.
+
 **Loading data** (`hooks/useAsync.js`). Every list uses one helper that loads
 data, shows "Finding movies for you..." while waiting, and **cancels** the
 previous request when the input changes, so answers can't arrive out of order.
@@ -779,7 +843,7 @@ to save (private mode), everything still works; the list just isn't remembered.
 | **Code quality checks** | Tools that catch mistakes and inconsistent style automatically | Ruff (Python) and ESLint (JavaScript) run on every push; `npm run lint` locally |
 | **Reproducibility and provenance** | Anyone can rebuild the same thing and see how it was made | Frozen MovieLens release, stable sort orders, `manifest.json`, `snapshot.json` |
 | **Containerisation** | Package each service with everything it needs | One Dockerfile per service; `docker-compose.yml` wires them with health checks |
-| **Continuous integration** | Test every change automatically | GitHub Actions runs both linters and all 219 tests, and builds the site, on every push |
+| **Continuous integration** | Test every change automatically | GitHub Actions runs the linters, type checkers and all 227 tests, builds the site, then starts it in Docker and clicks through it in a real browser, on every push |
 | **Testing pyramid** | Many small fast tests, fewer bigger ones | Unit tests (pipeline rules, maths), service tests (real models), gateway tests with fake upstreams, website tests in a simulated browser |
 | **Data structures for scale** | Store only what matters | Sparse matrices, one-byte half-star ratings, on-demand similarity instead of an all-pairs table |
 
@@ -856,7 +920,7 @@ quietly using the default.
 | `RATE_LIMIT_MAX` | 120 | gateway | Requests allowed per address per window |
 | `RATE_LIMIT_WINDOW_SECONDS` | 60 | gateway | The window |
 | `LOG_LEVEL` | info | both | How much to log (debug, info, warn, error) |
-| `HYBRID_CONTENT_WEIGHT` | 0.5 | Python | Story & cast share in Best picks (0 to 1) |
+| `HYBRID_CONTENT_WEIGHT` | 0.5 | Python | Weight of story & cast in Best picks (0 to 1) |
 | `MAX_RESULTS` | 100 | Python | Movies per ranked list |
 | `DEFAULT_PAGE_SIZE` / `MAX_PAGE_SIZE` | 10 / 50 | Python | Page sizes |
 | `RECOMMENDATION_CACHE_SIZE` | 2048 | Python | Computed lists remembered |
@@ -878,7 +942,7 @@ disk space for the raw files):
    ```powershell
    cd ml-service
    python -m pipeline.fetch_tmdb --fresh   # ~7 minutes
-   python -m pipeline.build_all            # ~30 seconds
+   python -m pipeline.build_all            # about a minute
    python -m pytest                        # check everything still passes
    ```
 
@@ -905,14 +969,21 @@ disk space for the raw files):
 
 ## 28. Testing and measuring quality
 
-**219 automated tests**, all run by `npm test` and on GitHub for every push:
+**227 automated tests**, all run by `npm test` and on GitHub for every push
+(plus 4 real-browser tests, run with `npm run e2e` against the running site):
 
 | Part | Tests | What they cover |
 |---|---|---|
 | Data pipeline | 18 | Cleaning rules, missing fields, resuming downloads, TMDB retries, key safety, ratings thresholds, duplicate ratings, weighted rating |
-| Recommendation service | 98 | Every address with the real models; 60+ edge cases (search, ids, paging, fallbacks, favourites, errors, settings); the accuracy method and quality guard |
+| Recommendation service | 99 | Every address with the real models; 60+ edge cases (search, ids, paging, fallbacks, favourites, errors, settings); the accuracy method and quality guard |
 | API gateway | 71 | Input rules, hostile input, upstream crashes/timeouts/bad replies, caching, CORS, security headers, rate limiting, request ids, settings |
-| Website | 32 | The three tabs, the memoir and its colour, poster colours, friendly errors, saved-list problems, typos, request races, missing data, keyboard use, no jargon |
+| Website | 39 | The three tabs, page addresses (Back, refresh, shared links), the memoir and its colour, poster colours, friendly errors, saved-list problems, typos, request races, missing data, keyboard use, no jargon |
+| Real browser (Playwright) | 4 | The whole site in Chromium: searching, the memoir and its colour, Back/refresh/shared links, the details pop-up |
+
+Besides the tests, **type checkers** read the code for mistakes such as a
+misspelled property or a value that might be missing: `mypy` for the Python
+code and TypeScript (in "check plain JavaScript" mode) for the gateway and
+website. Both run on GitHub with every push.
 
 Every edge case, what happens, and the test that proves it:
 **[EDGE_CASES.md](EDGE_CASES.md)** (about 120 situations).
@@ -926,8 +997,8 @@ recommenders, a **hold-out test** (`ml-service/pipeline/evaluate.py`):
 1. Pick 998 people at random from the ratings data.
 2. Hide 20% of each person's ratings. The hidden movies they gave 4★ or more
    are the "answers".
-3. Remove those hidden ratings from the "Fans also liked" model too, so no
-   method can peek.
+3. Rebuild the "Fans also liked" model and the movie links without those
+   hidden ratings, so no method can peek.
 4. Give each method what the website gets: up to 10 of the person's remaining
    4★+ movies as favourites (like "My memoir").
 5. Each method suggests 10 movies the person hasn't rated, and we count how
@@ -946,47 +1017,44 @@ full numbers in `ml-service/artifacts/evaluation.json`):
 
 | Method | Precision@10 | Recall@10 | Hit rate | Coverage | Judgeable |
 |---|---|---|---|---|---|
-| Best picks (website default) | 19.0% | 3.3% | 82.2% | 12.2% | 100.0% |
-| Fans also liked | 49.9% | 8.9% | 97.2% | 3.6% | 100.0% |
-| Similar story & cast | 1.8% | 0.3% | 16.5% | 27.0% | 77.2% |
-| Personal picks (API only) | 31.6% | 5.6% | 88.6% | 9.7% | 100.0% |
+| Best picks (website default) | 45.6% | 8.5% | 97.2% | 9.9% | 100.0% |
+| Fans also liked | 46.0% | 8.6% | 96.9% | 8.8% | 100.0% |
+| Similar story & cast | 5.6% | 1.1% | 38.9% | 31.7% | 82.5% |
+| Personal picks (API only) | 68.2% | 12.8% | 99.3% | 5.8% | 100.0% |
 | Top rated (no personalisation) | 19.7% | 3.5% | 82.7% | 0.4% | 89.0% |
 | Most rated (baseline) | 39.0% | 6.8% | 92.6% | 0.8% | 100.0% |
 | Random (expected) | 0.7% |  |  |  |  |
 
 **What this shows, honestly:**
 
-- **"Fans also liked" is the strongest method by far.** Half its suggestions
-  (49.9%) are films the person
-  really loved, 70 times better than chance, and clearly better than simply
-  showing the films most people rated (39.0%).
-  It learns real tastes, not just popularity.
-- **"Best picks", the website's default, scores lower than the plain "most
-  rated" list** (19.0% vs
-  39.0%), about the same as Top rated.
-  Blending in story & cast costs accuracy at every step:
+- **"Personal picks" is the strongest method** (68.2%): more than two thirds
+  of its suggestions are films the person really loved, 100 times better
+  than chance. It knows *everything* the person rated, and the movie links
+  (§16) use all of it.
+- **"Best picks", the website's default, and "Fans also liked" are close
+  behind** (45.6% and 46.0%), clearly better than simply showing the films
+  most people rated (39.0%). They learn real tastes, not just popularity.
+  Story & cast barely changes the score until it starts to dominate:
 
-  | Story & cast share | Precision@10 | Coverage |
+  | Story & cast weight | Precision@10 | Coverage |
   |---|---|---|
-  | 0.00 | 49.9% | 3.6% |
-  | 0.25 | 31.1% | 8.0% |
-  | 0.50 | 19.0% | 12.2% |
-  | 0.75 | 10.0% | 17.3% |
-  | 1.00 | 1.8% | 27.0% |
+  | 0.0 (fans only) | 46.0% | 8.8% |
+  | 0.2 | 46.2% | 9.3% |
+  | 0.5 (default) | 45.6% | 9.9% |
+  | 1.0 | 42.9% | 11.7% |
 
-  In exchange, it widens the choice: coverage goes from
-  3.6% (ratings only) to 27.0%
-  (story only). The 50/50 default was a design choice for variety and for new
-  films with no ratings, not a tuned one.
-- **"Similar story & cast" barely predicts what people rate highly**
-  (1.8%, still 2½ times chance).
-  Part of that is the test's bias (below): almost a quarter of its suggestions
-  are films the test can't judge. But even counting only judgeable ones it
-  stays low. Its real job is finding films *like* one you name, which this
-  test doesn't measure.
-- **"Personal picks"** (API only) does well (31.6%)
-  but below "Fans also liked", probably because centring on the person's
-  average gives their dislikes as much say as their loves.
+  So the default 0.5 costs almost nothing here, while keeping suggestions of
+  the same kind (this test doesn't check that; sense checks did: §13).
+- **"Similar story & cast" alone rarely predicts what people rate highly**
+  (5.6%, still 8 times chance). Part of that is the test's bias (below):
+  almost a fifth of its suggestions are films the test can't judge. Its real
+  job is finding films *like* one you name, which this test doesn't measure.
+
+**How the numbers improved.** The first version of this test (December 2026)
+scored Best picks at 19.0% and Personal picks at 31.6%. Three changes raised
+them: mixing scores instead of ranks and letting fans lead (§13), measuring
+ratings against each person's own average (§12), and the movie links for
+Personal picks (§16).
 
 **Limits of this test** (true of every offline test of this kind):
 
@@ -1001,9 +1069,10 @@ full numbers in `ml-service/artifacts/evaluation.json`):
   or "is it varied".
 
 **Quality guard.** A small version (150 people) runs with the other tests
-(`tests/test_evaluation.py`, Q1-Q4). It fails if "Fans also liked" stops
+(`tests/test_evaluation.py`, Q1-Q5). It fails if "Fans also liked" stops
 beating the popularity baselines, if any method drops towards chance, if
-story & cast stops widening the choice, or if hit rates fall.
+story & cast stops widening the choice, if hit rates fall, or if Best picks
+and Personal picks lose their gains.
 
 ## 29. Speed and size
 
@@ -1014,20 +1083,22 @@ Measured on a laptop:
 | Python service start-up (load all models) | 0.8 s |
 | A new recommendation list (10,287 movies scored) | 80–160 ms |
 | The same list again, or another page of it | a few ms (cached) |
-| Rebuilding the models (`build_all`) | 33 s |
+| Rebuilding the models (`build_all`) | about 1 minute |
 | Downloading TMDB data (`fetch_tmdb`) | 6 min 21 s |
 | Accuracy test, 1,000 people (`npm run eval`) | 60 s |
-| Model files in the repo | 24 MB |
+| Model files in the repo | 33 MB |
+| Recommendation service memory (in Docker) | about 460 MB |
 | Website download (JavaScript, compressed) | 73 KB |
 
 ## 30. Known limitations and ideas for the future
 
 - **"Fans also liked" can't know films after October 2023** (the ratings data
   ends there). These films use story & cast, and the site says so.
-- **"Best picks" trades accuracy for variety.** The accuracy test (§28)
-  finds its 50/50 blend less accurate (19.0%) than "Fans also liked"
-  (49.9%) and than a plain "most rated" list (39.0%). A smaller story & cast
-  share, or one per feature, would be the next thing to tune.
+- **The memoir doesn't use the movie links yet.** Personal picks (68.2%)
+  beat the memoir's method (45.6%) in the accuracy test, but with only a
+  handful of movies the links gave less sensible suggestions (e.g. romance
+  fans got few romances), so the memoir keeps "Fans also liked". Mixing the
+  two is the next thing to try.
 - **Some popularity bias.** Films that many people rated (e.g. *Forrest Gump*)
   appear more often in "Fans also liked".
 - **Search matches titles, not meaning:** "the movie with the blue aliens"
@@ -1064,7 +1135,7 @@ every edge case tested and listed.
 | Raw word counts | TF-IDF |
 | Collaborative script asked questions in the terminal | Item-based, favourites, personal and Top rated, as an API |
 | Technical words on the page ("Content-based", "Enter your User ID") | Everyday words; favourites instead of user ids |
-| No tests or documentation | 219 tests, linters, an accuracy test, CI, handbook, API reference, edge-case list |
+| No tests or documentation | 227 tests plus real-browser tests, type checkers, linters, an accuracy test, CI, handbook, API reference, edge-case list |
 
 The original notebooks are kept in [`notebooks/`](../notebooks).
 

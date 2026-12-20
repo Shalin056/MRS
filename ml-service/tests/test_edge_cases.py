@@ -13,7 +13,7 @@ TOY_STORY, FINDING_NEMO = 862, 12
 
 
 def titles(body):
-    return [m["title"] for m in body["results"]]
+    return [movie["title"] for movie in body["results"]]
 
 
 def search(client, q, **params):
@@ -21,10 +21,10 @@ def search(client, q, **params):
 
 
 # ---- search ---------------------------------------------------------------------
-@pytest.mark.parametrize("q", ["   ", "!!!", "🎬", "-"])
-def test_S1_query_with_no_letters_finds_nothing_without_error(client, q):
-    r = search(client, q)
-    assert r.status_code == 200 and r.json()["results"] == []
+@pytest.mark.parametrize("query", ["   ", "!!!", "🎬", "-"])
+def test_S1_query_with_no_letters_finds_nothing_without_error(client, query):
+    response = search(client, query)
+    assert response.status_code == 200 and response.json()["results"] == []
 
 
 def test_S2_query_length_limits(client):
@@ -35,8 +35,8 @@ def test_S2_query_length_limits(client):
 
 def test_S3_accents_and_punctuation_do_not_matter(client):
     assert "Amélie" in titles(search(client, "amelie").json())
-    for q in ("wall-e", "WALL·E", "wall e"):
-        assert titles(search(client, q).json())[0] == "WALL·E", q
+    for query in ("wall-e", "WALL·E", "wall e"):
+        assert titles(search(client, query).json())[0] == "WALL·E", query
 
 
 def test_S4_original_language_title_is_searchable(client):
@@ -44,19 +44,20 @@ def test_S4_original_language_title_is_searchable(client):
 
 
 def test_S5_same_title_different_films_show_their_years(client):
-    found = [m for m in search(client, "The Lion King", limit=10).json()["results"] if m["title"] == "The Lion King"]
-    assert {m["release_year"] for m in found} >= {1994, 2019}
+    results = search(client, "The Lion King", limit=10).json()["results"]
+    found = [movie for movie in results if movie["title"] == "The Lion King"]
+    assert {movie["release_year"] for movie in found} >= {1994, 2019}
 
 
 def test_S6_numbers_in_titles(client):
     assert titles(search(client, "2001").json())[0].startswith("2001")
 
 
-@pytest.mark.parametrize("q", ["<script>alert(1)</script>", "'; DROP TABLE movies; --", "%00", "../../etc/passwd"])
-def test_S7_hostile_text_is_treated_as_plain_text(client, q):
-    r = search(client, q)
-    assert r.status_code == 200
-    assert "<script>" not in r.text or r.json()["query"] == q  # echoed back only as JSON data
+@pytest.mark.parametrize("query", ["<script>alert(1)</script>", "'; DROP TABLE movies; --", "%00", "../../etc/passwd"])
+def test_S7_hostile_text_is_treated_as_plain_text(client, query):
+    response = search(client, query)
+    assert response.status_code == 200
+    assert "<script>" not in response.text or response.json()["query"] == query  # echoed back only as JSON data
 
 
 def test_S8_result_limit_bounds(client):
@@ -74,9 +75,9 @@ def test_S9_exact_title_beats_more_popular_partial_matches(client):
     "bad, status", [("0", 404), ("-5", 404), ("99999999999999999999", 404), ("abc", 400), ("1.5", 400)]
 )
 def test_M1_bad_movie_ids(client, bad, status):
-    r = client.get(f"/movies/{bad}")
-    assert r.status_code == status
-    assert r.json()["error"]["code"] in {"MOVIE_NOT_FOUND", "VALIDATION_ERROR"}
+    response = client.get(f"/movies/{bad}")
+    assert response.status_code == status
+    assert response.json()["error"]["code"] in {"MOVIE_NOT_FOUND", "VALIDATION_ERROR"}
 
 
 def recent_unrated(engine) -> list[int]:
@@ -132,7 +133,7 @@ def test_R4_no_duplicates_and_never_the_movie_itself_across_all_pages(client):
         seen = []
         for page in range(1, 11):
             body = client.get(f"/recommendations/{strategy}/{DARK_KNIGHT}", params={"page": page}).json()
-            seen += [m["tmdb_id"] for m in body["results"]]
+            seen += [movie["tmdb_id"] for movie in body["results"]]
         assert len(seen) == len(set(seen)) and DARK_KNIGHT not in seen, strategy
 
 
@@ -148,9 +149,9 @@ def test_R6_brand_new_movie_falls_back_to_story_and_cast(client, engine):
 
 
 def test_R7_same_request_same_answer(client):
-    a = client.get(f"/recommendations/hybrid/{DARK_KNIGHT}").json()
-    b = client.get(f"/recommendations/hybrid/{DARK_KNIGHT}").json()
-    assert a == b
+    first = client.get(f"/recommendations/hybrid/{DARK_KNIGHT}").json()
+    second = client.get(f"/recommendations/hybrid/{DARK_KNIGHT}").json()
+    assert first == second
 
 
 def test_R8_movie_with_no_usable_words_gives_an_empty_list_not_an_error(engine):
@@ -166,9 +167,11 @@ def test_R8_movie_with_no_usable_words_gives_an_empty_list_not_an_error(engine):
     assert engine._top(sims, exclude=0) == []
 
 
-def test_R9_ties_share_a_rank_so_they_cannot_tip_the_blend(engine):
-    ranks = engine._percentile(np.array([0.0, 0.0, 0.0, 1.0]))
-    assert ranks[0] == ranks[1] == ranks[2] and ranks[3] == 1.0
+def test_R9_scores_are_scaled_so_the_best_is_one_and_zeros_stay_zero():
+    from app.services.engine import scale_to_one
+
+    assert scale_to_one(np.array([0.0, 0.5, 2.0])).tolist() == [0.0, 0.25, 1.0]
+    assert scale_to_one(np.zeros(3)).tolist() == [0.0, 0.0, 0.0]  # nothing in common: no division by zero
 
 
 # ---- favourites ("Picks for you") ------------------------------------------------
@@ -178,18 +181,18 @@ def fav(client, ids, **params):
 
 def test_F1_one_favourite_is_enough(client):
     body = fav(client, str(TOY_STORY)).json()
-    assert body["results"] and TOY_STORY not in [m["tmdb_id"] for m in body["results"]]
+    assert body["results"] and TOY_STORY not in [movie["tmdb_id"] for movie in body["results"]]
 
 
 def test_F2_ten_favourites_allowed_eleven_rejected(client, engine):
-    ids = [str(int(t)) for t in engine.catalog.ids[:11]]
+    ids = [str(int(tmdb_id)) for tmdb_id in engine.catalog.ids[:11]]
     assert fav(client, ",".join(ids[:10])).status_code == 200
     assert fav(client, ",".join(ids)).status_code == 400
 
 
 def test_F3_duplicates_are_ignored(client):
     body = fav(client, f"{TOY_STORY},{TOY_STORY},{FINDING_NEMO}").json()
-    assert [s["tmdb_id"] for s in body["sources"]] == [TOY_STORY, FINDING_NEMO]
+    assert [source["tmdb_id"] for source in body["sources"]] == [TOY_STORY, FINDING_NEMO]
     assert body["results"] == fav(client, f"{TOY_STORY},{FINDING_NEMO}").json()["results"]
 
 
@@ -202,13 +205,13 @@ def test_F4_order_does_not_matter(client):
 def test_F5_unknown_ids_are_skipped_and_reported(client):
     body = fav(client, f"{TOY_STORY},1").json()
     assert body["ignored_ids"] == [1]
-    assert [s["tmdb_id"] for s in body["sources"]] == [TOY_STORY]
+    assert [source["tmdb_id"] for source in body["sources"]] == [TOY_STORY]
     assert body["results"]
 
 
 def test_F6_all_unknown_is_not_found(client):
-    r = fav(client, "2147483000,2147483001")
-    assert r.status_code == 404 and r.json()["error"]["code"] == "MOVIE_NOT_FOUND"
+    response = fav(client, "2147483000,2147483001")
+    assert response.status_code == 404 and response.json()["error"]["code"] == "MOVIE_NOT_FOUND"
 
 
 @pytest.mark.parametrize("ids", ["", ",", "862,", ",862", "862, 12", "862;12", "-1"])
@@ -224,13 +227,14 @@ def test_F8_favourites_without_ratings_use_story_and_cast(client, engine):
 
 # ---- top rated -------------------------------------------------------------------
 def test_P1_genre_is_case_insensitive_and_may_contain_spaces(client):
-    a = client.get("/recommendations/popular", params={"genre": "SCIENCE fiction"}).json()
-    assert a["results"] and all("Science Fiction" in m["genres"] for m in a["results"])
+    science_fiction = client.get("/recommendations/popular", params={"genre": "SCIENCE fiction"}).json()
+    results = science_fiction["results"]
+    assert results and all("Science Fiction" in movie["genres"] for movie in results)
 
 
 def test_P2_unknown_genre_is_a_clear_error(client):
-    r = client.get("/recommendations/popular", params={"genre": "Cooking"})
-    assert r.status_code == 400 and r.json()["error"]["code"] == "UNKNOWN_GENRE"
+    response = client.get("/recommendations/popular", params={"genre": "Cooking"})
+    assert response.status_code == 400 and response.json()["error"]["code"] == "UNKNOWN_GENRE"
 
 
 def test_P3_every_catalog_movie_can_rank_including_ones_newer_than_the_ratings(engine):
@@ -270,15 +274,15 @@ def test_E1_unexpected_crash_returns_standard_json(engine, monkeypatch):
 
     with TestClient(create_app(engine=engine), raise_server_exceptions=False) as c:
         monkeypatch.setattr(engine.catalog, "search", boom)
-        r = c.get("/movies/search", params={"q": "x"})
-    assert r.status_code == 500
-    assert r.json() == {"error": {"code": "INTERNAL_ERROR", "message": "Something went wrong."}}
-    assert "bug" not in r.text  # internals never leak
+        response = c.get("/movies/search", params={"q": "x"})
+    assert response.status_code == 500
+    assert response.json() == {"error": {"code": "INTERNAL_ERROR", "message": "Something went wrong."}}
+    assert "bug" not in response.text  # internals never leak
 
 
 def test_E2_wrong_method_uses_standard_shape(client):
-    r = client.post("/genres")
-    assert r.status_code == 405 and "error" in r.json()
+    response = client.post("/genres")
+    assert response.status_code == 405 and "error" in response.json()
 
 
 def test_E3_request_id_is_echoed(client):

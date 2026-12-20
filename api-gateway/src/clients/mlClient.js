@@ -1,9 +1,12 @@
-// HTTP client for the Python recommendation service.
+// Talks to the Python recommendation service.
 //
-// * Read-through cache: identical GETs within the TTL are served from memory.
-// * In-flight de-duplication: concurrent identical requests share one upstream call.
-// * Timeouts, and one retry on network failure (all calls are idempotent GETs).
-// * Upstream 4xx errors are passed through with their original code/message.
+// * Remembers answers (a cache): the same question within 10 minutes is
+//   answered from memory, without asking the service again.
+// * If the same question arrives twice at the same moment, the service is
+//   only asked once and both get the answer.
+// * Gives up after a timeout, and retries once if the connection failed
+//   (safe, because every call only reads data).
+// * The service's own errors (e.g. "movie not found") are passed on unchanged.
 import { LRUCache } from 'lru-cache';
 import { HttpError, upstreamTimeout, upstreamUnavailable } from '../lib/errors.js';
 
@@ -27,7 +30,7 @@ async function readReply(response, path, logger) {
  */
 export function createMlClient({ baseUrl, timeoutMs, cacheTtlMs, cacheMaxEntries, logger, fetchImpl = fetch }) {
   const cache = new LRUCache({ max: cacheMaxEntries, ttl: cacheTtlMs });
-  const inFlight = new Map(); // path -> promise of the request already under way
+  const inFlight = new Map(); // questions being asked right now: path -> its pending answer
 
   // One call to the service; a failed connection is retried once.
   async function request(path, requestId, attempt = 1) {
@@ -48,11 +51,15 @@ export function createMlClient({ baseUrl, timeoutMs, cacheTtlMs, cacheMaxEntries
     return readReply(response, path, logger);
   }
 
-  // Cached, de-duplicated GET. Failures are never cached, so the next call retries.
+  /**
+   * Ask the service (or answer from the cache). Failures are never cached, so the next call tries again.
+   * @param {string} path  e.g. "/movies/155"
+   * @param {{ requestId?: string, useCache?: boolean }} [options]
+   */
   async function get(path, { requestId, useCache = true } = {}) {
     if (useCache) {
-      const hit = cache.get(path);
-      if (hit !== undefined) return hit;
+      const remembered = cache.get(path);
+      if (remembered !== undefined) return remembered;
     }
     if (inFlight.has(path)) return inFlight.get(path);
 

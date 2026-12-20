@@ -1,5 +1,7 @@
-// Express application factory. Dependencies (ML client, logger) are injected
-// so tests can swap them for fakes.
+// Builds the gateway: the public front door of the API.
+// It adds security headers, logging and a rate limit, then passes each request
+// on to the recommendation service (through the ML client). The ML client and
+// logger are passed in, so tests can use fake ones.
 import { randomUUID } from 'node:crypto';
 import compression from 'compression';
 import cors from 'cors';
@@ -19,9 +21,11 @@ const SAFE_REQUEST_ID = /^[\w.:-]{1,128}$/;
 /**
  * Build the Express app. `config` comes from loadConfig(), `ml` is the client
  * from createMlClient() (or a fake in tests), `logger` a pino logger.
- * Middleware order matters: request id and logging first, then security
- * headers, CORS and compression, /health (not rate limited), the rate limit,
- * the /api/v1 routes, a JSON 404, and last the error handler.
+ *
+ * Each `app.use(...)` adds a step every request goes through, in this order:
+ * request id and logging, security headers, which websites may call us (CORS),
+ * compression, /health (not rate limited), the rate limit, the /api/v1
+ * routes, a "not found" reply, and last the error handler.
  */
 export function createApp({ config, ml, logger }) {
   const app = express();
@@ -42,10 +46,11 @@ export function createApp({ config, ml, logger }) {
       autoLogging: { ignore: (req) => req.url === '/health' },
     }),
   );
-  app.use(helmet());
-  app.use(cors({ origin: config.corsOrigins }));
-  app.use(compression());
+  app.use(helmet()); // standard security headers
+  app.use(cors({ origin: config.corsOrigins })); // only our website may call the API from a browser
+  app.use(compression()); // gzip the replies
 
+  // Is everything up? Used by Docker and monitoring.
   app.get('/health', async (req, res) => {
     try {
       const upstream = await ml.get('/health', { requestId: req.id, useCache: false });
@@ -55,6 +60,7 @@ export function createApp({ config, ml, logger }) {
     }
   });
 
+  // At most RATE_LIMIT_MAX requests per minute from one visitor.
   app.use(
     '/api',
     rateLimit({
@@ -68,7 +74,7 @@ export function createApp({ config, ml, logger }) {
   );
   app.use('/api/v1', createV1Router({ ml }));
 
-  app.use((_req, _res, next) => next(notFound()));
+  app.use((_req, _res, next) => next(notFound())); // no route matched
   app.use(errorHandler);
   return app;
 }

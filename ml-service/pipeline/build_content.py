@@ -58,19 +58,21 @@ SNAPSHOT_META = paths.TMDB_DIR / "snapshot.json"
 
 def _squash(values: list[str]) -> list[str]:
     """'Science Fiction' -> 'ScienceFiction' so a name is one token."""
-    return [v.replace(" ", "") for v in values]
+    return [value.replace(" ", "") for value in values]
 
 
 def _as_list(value) -> list:
+    """The value as a list ([] if it is missing)."""
     return list(value) if isinstance(value, (list, tuple, np.ndarray)) else []
 
 
 def read_snapshot(path: Path = SNAPSHOT_FILE) -> pd.DataFrame:
+    """Read movies.jsonl (one movie per line) into a table, skipping broken lines."""
     if not path.exists():
         raise SystemExit(f"{path} not found. Run `python -m pipeline.fetch_tmdb` first.")
     records = []
-    with path.open(encoding="utf-8") as fh:
-        for line in fh:
+    with path.open(encoding="utf-8") as file:
+        for line in file:
             line = line.strip()
             if not line:
                 continue
@@ -81,33 +83,33 @@ def read_snapshot(path: Path = SNAPSHOT_FILE) -> pd.DataFrame:
     return pd.DataFrame.from_records(records)
 
 
-def clean(df: pd.DataFrame, today: dt.date | None = None) -> pd.DataFrame:
-    """Keep only movies that are fit to recommend (see the module docstring)."""
+def clean(movies: pd.DataFrame, today: dt.date | None = None) -> pd.DataFrame:
+    """Keep only movies that are fit to recommend (see the top of this file)."""
     today = today or dt.date.today()
-    release = pd.to_datetime(df["release_date"], errors="coerce")
-    runtime = pd.to_numeric(df["runtime"], errors="coerce")
-    keep = (
-        ~(runtime.between(1, MIN_RUNTIME_MINUTES - 1))  # unknown runtime is kept
-        & ~df["adult"].fillna(False).astype(bool)
-        & df["status"].fillna("").eq("Released")
-        & df["title"].fillna("").str.strip().ne("")
-        & df["overview"].fillna("").str.strip().ne("")
-        & release.notna()
-        & (release.dt.date <= today)
-    )
-    kept = df[keep].drop_duplicates("id", keep="last").reset_index(drop=True)
-    log.info("TMDB movies: %d in snapshot, %d kept", len(df), len(kept))
+    release = pd.to_datetime(movies["release_date"], errors="coerce")
+    runtime = pd.to_numeric(movies["runtime"], errors="coerce")
+    # Each line is True for the movies that pass that check.
+    is_feature_length = ~runtime.between(1, MIN_RUNTIME_MINUTES - 1)  # unknown runtime is kept
+    is_not_adult = ~movies["adult"].fillna(False).astype(bool)
+    is_released = movies["status"].fillna("").eq("Released") & release.notna() & (release.dt.date <= today)
+    has_title = movies["title"].fillna("").str.strip().ne("")
+    has_overview = movies["overview"].fillna("").str.strip().ne("")
+    keep = is_feature_length & is_not_adult & is_released & has_title & has_overview
+    kept = movies[keep].drop_duplicates("id", keep="last").reset_index(drop=True)
+    log.info("TMDB movies: %d in snapshot, %d kept", len(movies), len(kept))
     return kept
 
 
-def build_catalog(df: pd.DataFrame) -> pd.DataFrame:
+def build_catalog(movies: pd.DataFrame) -> pd.DataFrame:
+    """The table the website reads: one row per movie, only the columns it needs."""
+    df = movies  # short name, used in every line below
     release = pd.to_datetime(df["release_date"], errors="coerce")
 
-    def lists(col: str) -> pd.Series:
-        return df[col].apply(_as_list)
+    def lists(column: str) -> pd.Series:
+        return df[column].apply(_as_list)
 
-    def optional_text(col: str) -> pd.Series:
-        return df[col].apply(lambda v: v if isinstance(v, str) and v else None)
+    def optional_text(column: str) -> pd.Series:
+        return df[column].apply(lambda value: value if isinstance(value, str) and value else None)
 
     cast = lists("cast")
     catalog = pd.DataFrame(
@@ -119,12 +121,12 @@ def build_catalog(df: pd.DataFrame) -> pd.DataFrame:
             "tagline": df["tagline"].fillna("").astype(str),
             "genres": lists("genres"),
             "keywords": lists("keywords"),
-            "cast": cast.apply(lambda c: c[:TOP_CAST_FOR_DISPLAY]),
+            "cast": cast.apply(lambda people: people[:TOP_CAST_FOR_DISPLAY]),
             "directors": lists("directors"),
             "writers": lists("writers"),
             "production_companies": lists("production_companies"),
             "original_language": df["original_language"].fillna("").astype(str),
-            "runtime": pd.to_numeric(df["runtime"], errors="coerce").where(lambda r: r > 0),
+            "runtime": pd.to_numeric(df["runtime"], errors="coerce").where(lambda minutes: minutes > 0),
             "release_year": release.dt.year.astype("Int64"),
             "vote_average": pd.to_numeric(df["vote_average"], errors="coerce"),
             "vote_count": pd.to_numeric(df["vote_count"], errors="coerce").fillna(0).astype("int64"),
@@ -134,16 +136,18 @@ def build_catalog(df: pd.DataFrame) -> pd.DataFrame:
         }
     )
     # Keep the top-5 cast names separately for the tags document.
-    catalog["_tag_cast"] = cast.apply(lambda c: [p["name"] for p in c[:TOP_CAST_FOR_TAGS]])
+    catalog["_tag_cast"] = cast.apply(lambda people: [person["name"] for person in people[:TOP_CAST_FOR_TAGS]])
     # A stable, meaningful row order: most-voted first, ties broken by id.
     catalog = catalog.sort_values(["vote_count", "tmdb_id"], ascending=[False, True], kind="stable")
     return catalog.reset_index(drop=True)
 
 
 def build_tags(catalog: pd.DataFrame) -> pd.Series:
+    """One text per movie: its story, genres, keywords, cast, directors and studios."""
+    # A "stemmer" cuts words to their root, so "loved", "loving" and "loves" all become "love".
     stemmer = PorterStemmer()
 
-    def doc(row) -> str:
+    def tags_of(row) -> str:
         tokens = (
             row["overview"].split()
             + _squash(row["genres"])
@@ -152,9 +156,9 @@ def build_tags(catalog: pd.DataFrame) -> pd.Series:
             + _squash(row["directors"])
             + _squash(row["production_companies"])
         )
-        return " ".join(stemmer.stem(t.lower()) for t in tokens)
+        return " ".join(stemmer.stem(word.lower()) for word in tokens)
 
-    return catalog.apply(doc, axis=1)
+    return catalog.apply(tags_of, axis=1)
 
 
 def main() -> None:
@@ -164,6 +168,7 @@ def main() -> None:
     catalog = build_catalog(clean(read_snapshot()))
     tags = build_tags(catalog)
 
+    # Turn each text into numbers (see step 3 at the top of this file).
     vectorizer = TfidfVectorizer(max_features=MAX_FEATURES, stop_words="english", sublinear_tf=True)
     vectors = vectorizer.fit_transform(tags).astype(np.float32).tocsr()
     empty = int((vectors.getnnz(axis=1) == 0).sum())

@@ -1,4 +1,8 @@
-"""API response models (the service's public contract)."""
+"""The shape of every reply the service sends.
+
+FastAPI checks each reply against these, and lists them on the docs page
+(http://localhost:8000/docs).
+"""
 
 from __future__ import annotations
 
@@ -8,9 +12,11 @@ from pydantic import BaseModel, Field
 
 
 class Strategy(StrEnum):
-    content = "content"
-    collaborative = "collaborative"
-    hybrid = "hybrid"
+    """The three ways to find similar movies (names used in the web address)."""
+
+    content = "content"  # story & cast
+    collaborative = "collaborative"  # fans also liked
+    hybrid = "hybrid"  # best picks: both together
 
 
 class CastMember(BaseModel):

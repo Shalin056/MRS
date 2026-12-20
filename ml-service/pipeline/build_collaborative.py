@@ -75,8 +75,10 @@ def build_popularity(catalog: pd.DataFrame, ratings: pd.DataFrame) -> pd.DataFra
     voted = votes["vote_count"] > 0
     weighted_sum = (votes.loc[voted, "vote_average"] * votes.loc[voted, "vote_count"]).sum()
     global_mean = float(weighted_sum / votes.loc[voted, "vote_count"].sum())  # C: the catalog's average vote
-    v, r, m = votes["vote_count"], votes["vote_average"], POPULARITY_MIN_VOTES
-    votes["score"] = (v / (v + m)) * r + (m / (v + m)) * global_mean
+    # The formula at the top of this file. With few votes the score stays close
+    # to the catalog average; with many votes it is close to the movie's own average.
+    vote_count, vote_average, m = votes["vote_count"], votes["vote_average"], POPULARITY_MIN_VOTES
+    votes["score"] = (vote_count / (vote_count + m)) * vote_average + (m / (vote_count + m)) * global_mean
 
     fans = ratings.groupby("tmdbId")["rating"].agg(rating_mean="mean", rating_count="count").reset_index()
     fans = fans.rename(columns={"tmdbId": "tmdb_id"})
@@ -105,11 +107,13 @@ def build_matrix(ratings: pd.DataFrame) -> dict:
 
     item_ids = np.sort(final["tmdbId"].unique()).astype("int64")
     user_ids = np.sort(final["userId"].unique()).astype("int32")
+    # Each rating's position in the table: row = which movie, column = which person.
     rows = np.searchsorted(item_ids, final["tmdbId"].to_numpy())
-    cols = np.searchsorted(user_ids, final["userId"].to_numpy())
+    columns = np.searchsorted(user_ids, final["userId"].to_numpy())
     half_stars = np.rint(final["rating"].to_numpy() * 2).astype(np.uint8)
 
-    matrix = sp.csr_matrix((half_stars, (rows, cols)), shape=(len(item_ids), len(user_ids)))
+    # A sparse matrix stores only the ratings that exist (most people rated only a few movies).
+    matrix = sp.csr_matrix((half_stars, (rows, columns)), shape=(len(item_ids), len(user_ids)))
     if matrix.nnz != len(final) or matrix.data.max(initial=0) > 10:
         raise ValueError("Rating matrix has merged or out-of-range ratings; check for duplicates.")
     log.info(

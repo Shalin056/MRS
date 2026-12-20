@@ -30,3 +30,7 @@ Thumbs.db
 
 # --- Academic documents (contain team members' names/IDs; not published) ---
 docs/project/
+
+# --- Real-browser test output (Playwright) ---
+client/test-results/
+client/playwright-report/
