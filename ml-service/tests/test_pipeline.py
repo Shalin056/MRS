@@ -5,6 +5,7 @@ import json
 
 import pandas as pd
 import pytest
+import scipy.sparse as sp
 
 from pipeline import build_collaborative, build_content, fetch_tmdb
 
@@ -36,7 +37,9 @@ def test_slim_keeps_cast_in_billing_order_and_unique_writers():
         "id": 1, "title": "T",
         "credits": {
             "cast": [{"name": f"P{i}", "character": "", "order": 20 - i} for i in range(20)],
-            "crew": [{"name": "W", "job": "Screenplay"}, {"name": "W", "job": "Writer"}, {"name": "X", "job": "Director"}],
+            "crew": [
+                {"name": "W", "job": "Screenplay"}, {"name": "W", "job": "Writer"}, {"name": "X", "job": "Director"},
+            ],
         },
     }
     out = fetch_tmdb.slim(raw)
@@ -85,7 +88,9 @@ def test_clean_drops_movies_that_cannot_be_recommended():
 
 
 def test_catalog_handles_missing_optional_fields():
-    df = pd.DataFrame([movie(1, runtime=0, poster_path=None, vote_average=None, vote_count=None, genres=None, cast=None)])
+    df = pd.DataFrame([
+        movie(1, runtime=0, poster_path=None, vote_average=None, vote_count=None, genres=None, cast=None),
+    ])
     cat = build_content.build_catalog(df)
     row = cat.iloc[0]
     assert pd.isna(row["runtime"])            # 0 minutes means "unknown"
@@ -132,6 +137,20 @@ def test_rating_matrix_keeps_only_active_users_and_known_movies(monkeypatch):
     assert arrays["user_ids"].tolist() == [1, 2]
     assert arrays["item_tmdb_ids"].tolist() == [10, 20]   # 30 and 40 have one rating each
     assert sorted(arrays["data"].tolist()) == [4, 7, 8, 9]  # half-stars: 2.0->4, 3.5->7, 4.0->8, 4.5->9
+
+
+def test_rating_matrix_never_adds_duplicate_ratings_together(monkeypatch):
+    monkeypatch.setattr(build_collaborative, "MIN_USER_RATINGS", 1)
+    monkeypatch.setattr(build_collaborative, "MIN_MOVIE_RATINGS", 1)
+    ratings = pd.DataFrame({
+        "userId": [1, 1, 1, 2, 2],
+        "tmdbId": [10, 10, 20, 10, 20],   # user 1 rated movie 10 twice
+        "rating": [4.0, 3.0, 5.0, 2.0, 1.0],
+    })
+    arrays = build_collaborative.build_matrix(ratings)
+    m = sp.csr_matrix((arrays["data"], arrays["indices"], arrays["indptr"]), shape=tuple(arrays["shape"]))
+    assert m[0, 0] == 6        # the last rating (3 stars = 6 half-stars), not 4 + 3 = 7 stars
+    assert m.nnz == 4
 
 
 # ---- step 0: talking to the TMDB API ---------------------------------------------

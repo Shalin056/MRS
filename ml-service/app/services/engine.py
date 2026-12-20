@@ -32,12 +32,23 @@ Ranked = list[tuple[int, float]]  # (catalog row, score)
 
 @dataclass
 class Recommendation:
+    """A ranked list of (catalog row, score), plus the movie it was made for
+    (if any) and which fallback was used (e.g. "content", "popular"), if any.
+    """
+
     ranked: Ranked
     source_row: int | None = None
     fallback: str | None = None
 
 
 class RecommendationEngine:
+    """The one entry point for every recommendation method (a facade).
+
+    Holds the catalog and both models, maps between their row orders, blends
+    their scores, and memoises each ranked list (LRU) so paging is free. The
+    API routes and the offline evaluation only use its public methods.
+    """
+
     def __init__(
         self,
         catalog: Catalog,
@@ -67,7 +78,7 @@ class RecommendationEngine:
     @classmethod
     def from_artifacts(
         cls, settings: Settings, collaborative: CollaborativeRecommender | None = None
-    ) -> "RecommendationEngine":
+    ) -> RecommendationEngine:
         """Load every model from disk. `collaborative` replaces the stored
         ratings model; the offline evaluation passes one with test ratings hidden."""
         d = settings.artifacts_dir
@@ -146,6 +157,7 @@ class RecommendationEngine:
         return Recommendation(self._top(blended, exclude=row), row)
 
     def similar(self, strategy: Strategy, tmdb_id: int) -> Recommendation:
+        """Movies like one movie, by strategy (content / collaborative / hybrid), cached."""
         return self._similar(strategy, int(tmdb_id))
 
     def _for_movies_uncached(self, tmdb_ids: tuple[int, ...]) -> Recommendation:  # ids all in catalog
@@ -206,9 +218,11 @@ class RecommendationEngine:
         return Recommendation(ranked)
 
     def for_user(self, user_id: int) -> Recommendation:
+        """Personal picks for a MovieLens user (Top rated if unknown), cached."""
         return self._for_user(int(user_id))
 
     def popular(self, genre: str | None = None) -> Ranked:
+        """Top rated movies (weighted TMDB votes), optionally only one genre."""
         rows, scores = self._popular_rows, self._popular_scores
         if genre:
             wanted = genre.lower()
@@ -216,9 +230,10 @@ class RecommendationEngine:
             mask = np.array([any(g.lower() == wanted for g in genres.iloc[r]) for r in rows], dtype=bool)
             rows, scores = rows[mask], scores[mask]
         n = self.settings.max_results
-        return [(int(r), round(float(s), 4)) for r, s in zip(rows[:n], scores[:n])]
+        return [(int(r), round(float(s), 4)) for r, s in zip(rows[:n], scores[:n], strict=True)]
 
     def user_profile(self, user_id: int, limit: int = 10) -> dict | None:
+        """A user's rating count and highest-rated movies, or None if unknown."""
         if not self.collab.has_user(user_id):
             return None
         rows, stars = self.collab.user_ratings(user_id)
@@ -226,7 +241,20 @@ class RecommendationEngine:
         favourites = [(int(self._collab_to_catalog[rows[i]]), float(stars[i])) for i in best]
         return {"user_id": int(user_id), "ratings_count": int(len(rows)), "favourites": favourites}
 
+    def sample_users(self, limit: int) -> list[int]:
+        """A few MovieLens user ids with typical histories (for demos and docs)."""
+        return self.collab.sample_users(limit)
+
+    @property
+    def rated_movie_rows(self) -> np.ndarray:
+        """Catalog row of each movie in the ratings model, in the model's own
+        order (so ratings_row i is catalog row rated_movie_rows[i]). Read-only."""
+        view = self._collab_to_catalog.view()
+        view.flags.writeable = False
+        return view
+
     def health(self) -> dict:
+        """Size of each loaded model, for /health."""
         return {
             "content": {"movies": self.content.size},
             "collaborative": {"movies": self.collab.n_items, "users": self.collab.n_users},

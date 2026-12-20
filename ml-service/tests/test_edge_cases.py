@@ -3,11 +3,11 @@ docs/EDGE_CASES.md (the ids in comments, e.g. S3, refer to that list)."""
 
 import numpy as np
 import pytest
+from conftest import DARK_KNIGHT
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
-from conftest import DARK_KNIGHT
 
 TOY_STORY, FINDING_NEMO = 862, 12
 
@@ -28,9 +28,9 @@ def test_S1_query_with_no_letters_finds_nothing_without_error(client, q):
 
 
 def test_S2_query_length_limits(client):
-    assert search(client, "").status_code == 422
+    assert search(client, "").status_code == 400
     assert search(client, "a" * 100).status_code == 200
-    assert search(client, "a" * 101).status_code == 422
+    assert search(client, "a" * 101).status_code == 400
 
 
 def test_S3_accents_and_punctuation_do_not_matter(client):
@@ -61,8 +61,8 @@ def test_S7_hostile_text_is_treated_as_plain_text(client, q):
 
 def test_S8_result_limit_bounds(client):
     assert len(search(client, "the", limit=25).json()["results"]) == 25
-    assert search(client, "the", limit=26).status_code == 422
-    assert search(client, "the", limit=0).status_code == 422
+    assert search(client, "the", limit=26).status_code == 400
+    assert search(client, "the", limit=0).status_code == 400
 
 
 def test_S9_exact_title_beats_more_popular_partial_matches(client):
@@ -70,16 +70,24 @@ def test_S9_exact_title_beats_more_popular_partial_matches(client):
 
 
 # ---- movie ids --------------------------------------------------------------------
-@pytest.mark.parametrize("bad, status", [("0", 404), ("-5", 404), ("99999999999999999999", 404), ("abc", 422), ("1.5", 422)])
+@pytest.mark.parametrize(
+    "bad, status", [("0", 404), ("-5", 404), ("99999999999999999999", 404), ("abc", 400), ("1.5", 400)]
+)
 def test_M1_bad_movie_ids(client, bad, status):
     r = client.get(f"/movies/{bad}")
     assert r.status_code == status
     assert r.json()["error"]["code"] in {"MOVIE_NOT_FOUND", "VALIDATION_ERROR"}
 
 
+def recent_unrated(engine) -> list[int]:
+    """TMDB ids of 2025+ films that have no fan ratings (newer than MovieLens)."""
+    years = engine.catalog.frame["release_year"]
+    return [int(t) for t, y in zip(engine.catalog.ids, years, strict=True)
+            if y and y >= 2025 and not engine.collab.has_item(int(t))]
+
+
 def test_M2_recent_movie_without_fan_ratings_still_has_details(client, engine):
-    new = next(int(t) for t, y in zip(engine.catalog.ids, engine.catalog.frame["release_year"])
-               if y and y >= 2025 and not engine.collab.has_item(int(t)))
+    new = recent_unrated(engine)[0]
     body = client.get(f"/movies/{new}").json()
     assert body["release_year"] >= 2025
     assert body["rating_count"] is None and body["rating_mean"] is None
@@ -104,7 +112,7 @@ def test_M4_image_urls_point_at_the_tmdb_cdn(client):
 # ---- recommendations --------------------------------------------------------------
 @pytest.mark.parametrize("params", [{"page": 0}, {"page": 101}, {"page_size": 0}, {"page_size": 51}, {"page": "x"}])
 def test_R1_paging_bounds(client, params):
-    assert client.get(f"/recommendations/content/{DARK_KNIGHT}", params=params).status_code == 422
+    assert client.get(f"/recommendations/content/{DARK_KNIGHT}", params=params).status_code == 400
 
 
 def test_R2_page_past_the_end_is_empty_not_an_error(client):
@@ -123,17 +131,17 @@ def test_R4_no_duplicates_and_never_the_movie_itself_across_all_pages(client):
     for strategy in ("content", "collaborative", "hybrid"):
         seen = []
         for page in range(1, 11):
-            seen += [m["tmdb_id"] for m in client.get(f"/recommendations/{strategy}/{DARK_KNIGHT}", params={"page": page}).json()["results"]]
+            body = client.get(f"/recommendations/{strategy}/{DARK_KNIGHT}", params={"page": page}).json()
+            seen += [m["tmdb_id"] for m in body["results"]]
         assert len(seen) == len(set(seen)) and DARK_KNIGHT not in seen, strategy
 
 
 def test_R5_strategy_names_are_exact(client):
-    assert client.get(f"/recommendations/HYBRID/{DARK_KNIGHT}").status_code == 422
+    assert client.get(f"/recommendations/HYBRID/{DARK_KNIGHT}").status_code == 400
 
 
 def test_R6_brand_new_movie_falls_back_to_story_and_cast(client, engine):
-    new = next(int(t) for t, y in zip(engine.catalog.ids, engine.catalog.frame["release_year"])
-               if y and y >= 2025 and not engine.collab.has_item(int(t)))
+    new = recent_unrated(engine)[0]
     assert client.get(f"/recommendations/collaborative/{new}").json()["error"]["code"] == "NOT_ENOUGH_RATINGS"
     hybrid = client.get(f"/recommendations/hybrid/{new}").json()
     assert hybrid["fallback"] == "content" and hybrid["results"]
@@ -176,7 +184,7 @@ def test_F1_one_favourite_is_enough(client):
 def test_F2_ten_favourites_allowed_eleven_rejected(client, engine):
     ids = [str(int(t)) for t in engine.catalog.ids[:11]]
     assert fav(client, ",".join(ids[:10])).status_code == 200
-    assert fav(client, ",".join(ids)).status_code == 422
+    assert fav(client, ",".join(ids)).status_code == 400
 
 
 def test_F3_duplicates_are_ignored(client):
@@ -186,7 +194,9 @@ def test_F3_duplicates_are_ignored(client):
 
 
 def test_F4_order_does_not_matter(client):
-    assert fav(client, f"{TOY_STORY},{FINDING_NEMO}").json()["results"] == fav(client, f"{FINDING_NEMO},{TOY_STORY}").json()["results"]
+    one_way = fav(client, f"{TOY_STORY},{FINDING_NEMO}").json()["results"]
+    other_way = fav(client, f"{FINDING_NEMO},{TOY_STORY}").json()["results"]
+    assert one_way == other_way
 
 
 def test_F5_unknown_ids_are_skipped_and_reported(client):
@@ -203,12 +213,11 @@ def test_F6_all_unknown_is_not_found(client):
 
 @pytest.mark.parametrize("ids", ["", ",", "862,", ",862", "862, 12", "862;12", "-1"])
 def test_F7_malformed_lists_are_rejected(client, ids):
-    assert fav(client, ids).status_code == 422
+    assert fav(client, ids).status_code == 400
 
 
 def test_F8_favourites_without_ratings_use_story_and_cast(client, engine):
-    new = [int(t) for t, y in zip(engine.catalog.ids, engine.catalog.frame["release_year"])
-           if y and y >= 2025 and not engine.collab.has_item(int(t))][:2]
+    new = recent_unrated(engine)[:2]
     body = fav(client, ",".join(map(str, new))).json()
     assert body["fallback"] == "content" and body["results"]
 
@@ -250,8 +259,8 @@ def test_U2_user_who_rated_everything_the_same_gets_top_rated(client, engine, mo
 
 
 def test_U3_sample_limit_bounds(client):
-    assert client.get("/users/sample", params={"limit": 0}).status_code == 422
-    assert client.get("/users/sample", params={"limit": 51}).status_code == 422
+    assert client.get("/users/sample", params={"limit": 0}).status_code == 400
+    assert client.get("/users/sample", params={"limit": 51}).status_code == 400
 
 
 # ---- errors and operations --------------------------------------------------------
@@ -276,7 +285,15 @@ def test_E3_request_id_is_echoed(client):
     assert client.get("/health", headers={"x-request-id": "abc"}).headers["x-request-id"] == "abc"
 
 
-@pytest.mark.parametrize("value, problem", [("abc", "not a valid float"), ("2", "between 0.0 and 1.0"), ("-0.1", "between")])
+@pytest.mark.parametrize("bad", ["x" * 10_000, 'a b "c" <d>', "ünïcode"])
+def test_E3b_unsafe_request_ids_are_replaced(client, bad):
+    rid = client.get("/health", headers={"x-request-id": bad.encode("utf-8")}).headers["x-request-id"]
+    assert rid != bad and len(rid) == 12
+
+
+@pytest.mark.parametrize(
+    "value, problem", [("abc", "not a valid float"), ("2", "between 0.0 and 1.0"), ("-0.1", "between")]
+)
 def test_E4_bad_settings_fail_fast_with_a_clear_message(monkeypatch, value, problem):
     monkeypatch.setenv("HYBRID_CONTENT_WEIGHT", value)
     with pytest.raises(ValueError, match=problem):

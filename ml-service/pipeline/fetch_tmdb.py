@@ -132,7 +132,8 @@ def discover_ids(key: str, this_year: int) -> list[int]:
 
 
 def slim(d: dict) -> dict:
-    """Keep only the fields the project uses (the full response is ~30 KB)."""
+    """Keep only the fields the project uses (about 1.7 KB per movie): the
+    full response also carries every crew member, alternative data and more."""
     crew = d.get("credits", {}).get("crew", [])
 
     def crew_names(jobs: set[str]) -> list[str]:
@@ -227,14 +228,21 @@ def main(argv: list[str] | None = None) -> None:
                 "failed": failed,
                 "selection": {
                     "top_by_votes": {"pages": TOP_PAGES, "min_votes": MIN_VOTES_TOP},
-                    "per_year": {"from": FIRST_RECENT_YEAR, "to": today.year, "pages": PAGES_PER_YEAR, "min_votes": MIN_VOTES_RECENT},
+                    "per_year": {
+                        "from": FIRST_RECENT_YEAR,
+                        "to": today.year,
+                        "pages": PAGES_PER_YEAR,
+                        "min_votes": MIN_VOTES_RECENT,
+                    },
                 },
             },
             indent=2,
         ),
         encoding="utf-8",
     )
-    log.info("done in %.0fs: %d movies in %s (%d failed)", time.time() - started, len(already_fetched()), OUT_FILE, failed)
+    log.info(
+        "done in %.0fs: %d movies in %s (%d failed)", time.time() - started, len(already_fetched()), OUT_FILE, failed
+    )
 
 
 if __name__ == "__main__":

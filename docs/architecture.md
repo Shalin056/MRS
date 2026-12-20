@@ -95,7 +95,9 @@ query is one sparse matrix-vector product over the whole catalog.
   unexpected errors become a generic 500 with the request id, details only in logs.
   The client maps codes to plain sentences.
 - **Observability.** `x-request-id` is generated or propagated by the gateway,
-  forwarded, logged by both services with timings, and returned. `/health` on
+  forwarded, logged by both services with timings, and returned. An incoming
+  id is reused only if it matches `[A-Za-z0-9_.:-]{1,128}`; anything else is
+  replaced, so callers can't flood or garble the logs. `/health` on
   both services drives the Docker health checks.
 - **Stateless services.** No sessions; favourites live in the browser's
   `localStorage`. Any number of replicas can run behind a load balancer.
@@ -103,6 +105,10 @@ query is one sparse matrix-vector product over the whole catalog.
 - **12-factor configuration.** Environment variables with defaults
   (`.env.example`), validated at startup (type and range); secrets only in a
   git-ignored `.env`.
+- **Code quality.** Ruff (`ml-service/ruff.toml`) and ESLint
+  (`api-gateway/eslint.config.js`) run in CI before the tests. Exceptions are
+  deliberate and commented: FastAPI's `Depends()` defaults, and domain errors
+  named `MovieNotFound` rather than `MovieNotFoundError`.
 - **Reproducibility.** Frozen ratings release, stable sort orders, and
   `manifest.json` / `snapshot.json` recording sources, parameters and counts.
 
@@ -119,9 +125,9 @@ query is one sparse matrix-vector product over the whole catalog.
 
 ## Testing
 
-196 tests: pipeline 17 (pytest, synthetic data and a fake TMDB), ml-service 95
+213 tests: pipeline 18 (pytest, synthetic data and a fake TMDB), ml-service 98
 (pytest + FastAPI TestClient on the real artifacts, plus a 150-person accuracy
-guard), gateway 58 (node:test +
+guard), gateway 71 (node:test +
 supertest with a fake upstream), client 26 (Vitest + Testing Library + jsdom).
 GitHub Actions runs all of them and builds the client on every push. Each
 edge-case id in [EDGE_CASES.md](EDGE_CASES.md) appears in its test's name.

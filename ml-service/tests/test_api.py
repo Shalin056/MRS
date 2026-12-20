@@ -75,7 +75,7 @@ def test_unknown_route_uses_standard_error_shape(client):
 
 def test_invalid_strategy_is_validation_error(client):
     r = client.get(f"/recommendations/magic/{DARK_KNIGHT}")
-    assert r.status_code == 422
+    assert r.status_code == 400
     assert r.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
@@ -106,8 +106,8 @@ def test_recommendations_from_favourite_movies(client):
 
 
 def test_favourites_validation(client):
-    assert client.get("/recommendations/for-movies", params={"ids": "1,abc"}).status_code == 422
-    assert client.get("/recommendations/for-movies", params={"ids": ",".join(["862"] * 11)}).status_code == 422
+    assert client.get("/recommendations/for-movies", params={"ids": "1,abc"}).status_code == 400
+    assert client.get("/recommendations/for-movies", params={"ids": ",".join(["862"] * 11)}).status_code == 400
     r = client.get("/recommendations/for-movies", params={"ids": "2147483000,2147483001"})  # none known
     assert r.status_code == 404 and r.json()["error"]["code"] == "MOVIE_NOT_FOUND"
 

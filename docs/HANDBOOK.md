@@ -552,6 +552,7 @@ MRS/
 │   │   ├── middleware/errorHandler.js  Turns any error into the standard reply
 │   │   └── lib/errors.js         The error type and common errors
 │   ├── tests/                    Gateway tests
+│   ├── eslint.config.js          Linter rules (npm run lint)
 │   └── Dockerfile
 │
 ├── ml-service/                   THE RECOMMENDATION SERVICE (Python + FastAPI)
@@ -577,6 +578,7 @@ MRS/
 │   │   └── paths.py              Where every file lives
 │   ├── artifacts/                The model files (§10)
 │   ├── tests/                    Service and pipeline tests
+│   ├── ruff.toml                 Linter rules (ruff check .)
 │   └── requirements*.txt, Dockerfile, pytest.ini
 │
 ├── data/                         Raw data (git-ignored) + how to get it
@@ -636,7 +638,7 @@ this chain, in order (`app.js`):
 
 | # | Step | What it does |
 |---|---|---|
-| 1 | Request id + logging (`pino-http`) | Reuse the caller's `x-request-id` or create one; log every request (except health checks) |
+| 1 | Request id + logging (`pino-http`) | Reuse the caller's `x-request-id` if it looks like an id (1-128 letters, digits, `. _ : -`), otherwise create one; log every request (except health checks) |
 | 2 | Security headers (`helmet`) | Tell browsers to block risky behaviour: content security policy, no MIME sniffing, and more. Hide "X-Powered-By: Express". |
 | 3 | CORS (`cors`) | Only the website's own address may call the API from a browser |
 | 4 | Compression | Shrink answers (gzip) |
@@ -735,10 +737,11 @@ to save (private mode), everything still works; the list just isn't remembered.
 | **API versioning** | Room to change without breaking old clients | Everything public is under `/api/v1` |
 | **Pagination** | Send big lists in pieces | `page`, `page_size`, `has_next` |
 | **Observability** | Be able to see what's happening | Request ids across services, structured logs with timings, `/health` endpoints used by Docker |
-| **12-factor configuration** | Settings come from the environment, not the code | `.env.example` lists every setting; validated on start |
+| **12-factor configuration** | Settings come from the environment, not the code | `.env.example` lists every setting; both services refuse to start on an invalid value, naming it |
+| **Code quality checks** | Tools that catch mistakes and inconsistent style automatically | Ruff (Python) and ESLint (JavaScript) run on every push; `npm run lint` locally |
 | **Reproducibility and provenance** | Anyone can rebuild the same thing and see how it was made | Frozen MovieLens release, stable sort orders, `manifest.json`, `snapshot.json` |
 | **Containerisation** | Package each service with everything it needs | One Dockerfile per service; `docker-compose.yml` wires them with health checks |
-| **Continuous integration** | Test every change automatically | GitHub Actions runs all 196 tests and builds the site on every push |
+| **Continuous integration** | Test every change automatically | GitHub Actions runs both linters and all 213 tests, and builds the site, on every push |
 | **Testing pyramid** | Many small fast tests, fewer bigger ones | Unit tests (pipeline rules, maths), service tests (real models), gateway tests with fake upstreams, website tests in a simulated browser |
 | **Data structures for scale** | Store only what matters | Sparse matrices, one-byte half-star ratings, on-demand similarity instead of an all-pairs table |
 
@@ -786,15 +789,22 @@ docker compose up --build
 Open <http://localhost:8080>. The website container waits until the gateway is
 healthy, and the gateway waits until the Python service is healthy.
 
-**Tests:**
+**Tests and code checks:**
 
 ```powershell
 npm test
 ```
 
+```powershell
+npm run lint
+```
+
 ## 25. Settings
 
-Copy `.env.example` to `.env` and change what you need. All are optional.
+Copy `.env.example` to `.env` and change what you need. All are optional; a blank
+value means the default. A value that is set but invalid (say `RATE_LIMIT_MAX=abc`)
+stops the service at start-up with a message naming the setting, rather than
+quietly using the default.
 
 | Setting | Default | Used by | Meaning |
 |---|---|---|---|
@@ -843,7 +853,7 @@ disk space for the raw files):
 | The page says "We can't reach the server" | The gateway or Python service isn't running. Run `npm run dev` and wait for all three to start. Check <http://localhost:4000/health>. |
 | `/health` says `"degraded"` | The gateway is up but the Python service isn't. Look at the `[ml]` lines in the terminal. |
 | Python service stops with "Model files missing" | `ml-service/artifacts/` is incomplete. Get it from Git again (`git checkout ml-service/artifacts`) or rebuild (§26). |
-| "Setting X=... must be between..." | A value in `.env` is out of range. Fix or delete that line. |
+| "Setting X=... must be between...", "is not a whole number" or "Cannot start the API gateway: ..." | A value in `.env` is invalid. The message names it; fix or delete that line. |
 | Port already in use | Another program uses 4000, 5173 or 8000. Stop it, or change `GATEWAY_PORT`. |
 | `fetch_tmdb` says "TMDB rejected the API key" | The key in `.env` is wrong or was revoked. Create a new one on TMDB. |
 | `fetch_tmdb` stopped halfway | Run it again (without `--fresh`): it continues. |
@@ -857,17 +867,17 @@ disk space for the raw files):
 
 ## 28. Testing and measuring quality
 
-**196 automated tests**, all run by `npm test` and on GitHub for every push:
+**213 automated tests**, all run by `npm test` and on GitHub for every push:
 
 | Part | Tests | What they cover |
 |---|---|---|
-| Data pipeline | 17 | Cleaning rules, missing fields, resuming downloads, TMDB retries, key safety, ratings thresholds, weighted rating |
-| Recommendation service | 95 | Every address with the real models; 60+ edge cases (search, ids, paging, fallbacks, favourites, errors, settings); the accuracy method and quality guard |
-| API gateway | 58 | Input rules, hostile input, upstream crashes/timeouts/bad replies, caching, CORS, security headers, rate limiting |
+| Data pipeline | 18 | Cleaning rules, missing fields, resuming downloads, TMDB retries, key safety, ratings thresholds, duplicate ratings, weighted rating |
+| Recommendation service | 98 | Every address with the real models; 60+ edge cases (search, ids, paging, fallbacks, favourites, errors, settings); the accuracy method and quality guard |
+| API gateway | 71 | Input rules, hostile input, upstream crashes/timeouts/bad replies, caching, CORS, security headers, rate limiting, request ids, settings |
 | Website | 26 | The three tabs, friendly errors, saved-list problems, typos, request races, missing data, keyboard use, no jargon |
 
 Every edge case, what happens, and the test that proves it:
-**[EDGE_CASES.md](EDGE_CASES.md)** (about 110 situations).
+**[EDGE_CASES.md](EDGE_CASES.md)** (about 115 situations).
 
 ### Measuring recommendation quality
 
@@ -1016,7 +1026,7 @@ every edge case tested and listed.
 | Raw word counts | TF-IDF |
 | Collaborative script asked questions in the terminal | Item-based, favourites, personal and Top rated, as an API |
 | Technical words on the page ("Content-based", "Enter your User ID") | Everyday words; favourites instead of user ids |
-| No tests or documentation | 196 tests, an accuracy test, CI, handbook, API reference, edge-case list |
+| No tests or documentation | 213 tests, linters, an accuracy test, CI, handbook, API reference, edge-case list |
 
 The original notebooks are kept in [`notebooks/`](../notebooks).
 

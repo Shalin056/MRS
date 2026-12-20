@@ -35,6 +35,11 @@ def _clean(value):
 
 
 class Catalog:
+    """The movie table plus fast lookups: id -> row, title search, and
+    conversion of a row into the JSON the API returns (with image URLs).
+    Rows are in the same order as the content vectors.
+    """
+
     def __init__(
         self,
         frame: pd.DataFrame,
@@ -48,9 +53,13 @@ class Catalog:
         self._norm_titles = self.frame["title"].map(normalize_title).tolist()
         # Also match the original-language title ("Le Fabuleux Destin d'Amélie
         # Poulain", "千と千尋の神隠し"); empty when it equals the English title.
-        originals = self.frame["original_title"] if "original_title" in self.frame else pd.Series([""] * len(self.frame))
+        if "original_title" in self.frame:
+            originals = self.frame["original_title"]
+        else:
+            originals = pd.Series([""] * len(self.frame))
         self._norm_originals = [
-            "" if (o := normalize_title(str(t or ""))) == n else o for t, n in zip(originals, self._norm_titles)
+            "" if (o := normalize_title(str(t or ""))) == n else o
+            for t, n in zip(originals, self._norm_titles, strict=True)
         ]
         # Popularity (vote count) breaks ties in search, so 'Avatar' beats obscure matches.
         self._popularity = self.frame["vote_count"].fillna(0).astype(float).to_numpy()
@@ -69,12 +78,14 @@ class Catalog:
 
     # ---- lookup ---------------------------------------------------------
     def row_of(self, tmdb_id: int) -> int:
+        """Catalog row of a TMDB id; raises MovieNotFound if it isn't in the catalog."""
         try:
             return self._row_by_id[int(tmdb_id)]
         except KeyError:
             raise MovieNotFound(tmdb_id) from None
 
     def has(self, tmdb_id: int) -> bool:
+        """Whether a TMDB id is in the catalog."""
         return int(tmdb_id) in self._row_by_id
 
     def _image(self, size: str, path) -> str | None:
@@ -82,6 +93,7 @@ class Catalog:
         return f"{self._image_base}/{size}{path}" if path else None
 
     def summary(self, row: int) -> dict:
+        """The short form of a movie used in every list (title, year, genres, poster...)."""
         r = self.frame.iloc[row]
         return {
             "tmdb_id": int(r["tmdb_id"]),
@@ -93,6 +105,7 @@ class Catalog:
         }
 
     def details(self, tmdb_id: int) -> dict:
+        """Everything about one movie for the details pop-up; raises MovieNotFound."""
         row = self.row_of(tmdb_id)
         r = self.frame.iloc[row]
         rating_mean, rating_count = self._ratings.get(int(tmdb_id), (None, None))
@@ -139,7 +152,7 @@ class Catalog:
             return None
 
         scored: list[tuple[int, float, int]] = []
-        for row, (title, original) in enumerate(zip(self._norm_titles, self._norm_originals)):
+        for row, (title, original) in enumerate(zip(self._norm_titles, self._norm_originals, strict=True)):
             ranks = [r for r in (rank_of(title), rank_of(original)) if r is not None]
             if ranks:
                 scored.append((min(ranks), -self._popularity[row], row))

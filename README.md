@@ -21,7 +21,7 @@ It knows **10,287 films from 1915 to 2026** (TMDB, December 2026) and learns fro
 | Document | What's in it |
 |---|---|
 | [docs/HANDBOOK.md](docs/HANDBOOK.md) | The complete guide, start to finish |
-| [docs/EDGE_CASES.md](docs/EDGE_CASES.md) | ~110 unusual situations, what happens in each, and the test that proves it |
+| [docs/EDGE_CASES.md](docs/EDGE_CASES.md) | ~115 unusual situations, what happens in each, and the test that proves it |
 | [docs/architecture.md](docs/architecture.md) | Design decisions for developers, in brief |
 | [docs/api.md](docs/api.md) | Every API address, with examples |
 | [data/README.md](data/README.md) | Where the data comes from and how to rebuild it |
@@ -70,13 +70,14 @@ or get an API key to run the site. Posters load straight from TMDB's image serve
 npm test
 ```
 
-**196 automated tests**, also run by GitHub Actions on every push:
+**213 automated tests**, also run by GitHub Actions on every push, together with
+the linters (`npm run lint`: Ruff for Python, ESLint for the gateway):
 
 | Part | Tests |
 |---|---|
-| Data pipeline | 17 |
-| Recommendation service | 95 |
-| API gateway | 58 |
+| Data pipeline | 18 |
+| Recommendation service | 98 |
+| API gateway | 71 |
 | Website | 26 |
 
 ### How good are the suggestions?

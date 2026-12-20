@@ -47,7 +47,7 @@ import dataclasses
 import json
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 import scipy.sparse as sp
@@ -115,7 +115,7 @@ def split_ratings(path, n_users: int, holdout: float, seed: int):
 
 def build_people(engine: RecommendationEngine, model: CollaborativeRecommender, hidden, seed: int) -> list[Person]:
     rng = np.random.default_rng(seed + 1)
-    to_catalog = engine._collab_to_catalog
+    to_catalog = engine.rated_movie_rows
     people = []
     for j, (hidden_rows, hidden_stars) in hidden.items():
         user_id = int(model.user_ids[j])
@@ -181,10 +181,10 @@ def evaluate(n_users: int = 1000, holdout: float = 0.2, seed: int = 42, settings
     lists.update({"personal": {}, "top_rated": {}, "most_rated": {}})
     top_rated = [r for r, _ in engine.popular()]
     counts = np.zeros(n)
-    counts[engine._collab_to_catalog] = np.diff(model.ratings.indptr)  # ratings per movie, answers excluded
+    counts[engine.rated_movie_rows] = np.diff(model.ratings.indptr)  # ratings per movie, answers excluded
     most_rated = np.argsort(-counts, kind="stable").tolist()
     random_precision = []
-    rated = set(engine._collab_to_catalog.tolist())
+    rated = set(engine.rated_movie_rows.tolist())
 
     def s(key: str) -> dict:
         return score(lists[key], people, n, rated)
@@ -217,7 +217,7 @@ def evaluate(n_users: int = 1000, holdout: float = 0.2, seed: int = 42, settings
         "seed": seed,
         "methods": methods,
         "blend_weight_sweep": {str(w): s(f"blend_{w}") for w in WEIGHTS},
-        "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "run_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "seconds": round(time.perf_counter() - started, 1),
     }
 

@@ -1,0 +1,25 @@
+# Ruff: the Python linter, run in CI (`ruff check .`).
+target-version = "py311"
+line-length = 120
+
+[lint]
+select = [
+    "E", "W",   # pycodestyle: style errors and warnings
+    "F",        # pyflakes: unused imports, undefined names, ...
+    "B",        # bugbear: likely bugs
+    "I",        # import order
+    "UP",       # modern Python syntax for the target version
+    "SIM",      # simpler equivalent code
+    "N",        # naming conventions
+    "C90",      # cyclomatic complexity
+]
+ignore = [
+    "B008",  # `x = Depends(...)` in route signatures is FastAPI's documented style
+    "N818",  # domain errors read better as MovieNotFound than MovieNotFoundError
+]
+
+[lint.mccabe]
+max-complexity = 12
+
+[lint.per-file-ignores]
+"tests/*" = ["N802"]  # test names include case ids such as test_R12_...

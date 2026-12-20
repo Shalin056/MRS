@@ -20,6 +20,11 @@ from sklearn.preprocessing import normalize
 
 
 class CollaborativeRecommender:
+    """Item-based and personalised scores from a movie x user rating matrix.
+
+    Movies are rows ("model order", see item_tmdb_ids), people are columns.
+    """
+
     def __init__(self, ratings: sp.csr_matrix, item_tmdb_ids: np.ndarray, user_ids: np.ndarray):
         self.ratings = ratings.tocsr().astype(np.float32)  # movies x users, 0.5..5 stars
         self.item_tmdb_ids = item_tmdb_ids
@@ -31,7 +36,8 @@ class CollaborativeRecommender:
         self._by_user = self.ratings.tocsc()
 
     @classmethod
-    def load(cls, path: Path) -> "CollaborativeRecommender":
+    def load(cls, path: Path) -> CollaborativeRecommender:
+        """Load the matrix saved by pipeline/build_collaborative.py (half-stars -> stars)."""
         z = np.load(path)
         matrix = sp.csr_matrix(
             (z["data"].astype(np.float32) / 2.0, z["indices"].astype(np.int32), z["indptr"]),
@@ -42,16 +48,20 @@ class CollaborativeRecommender:
     # ---- sizes ---------------------------------------------------------
     @property
     def n_items(self) -> int:
+        """Number of movies in the model."""
         return self.ratings.shape[0]
 
     @property
     def n_users(self) -> int:
+        """Number of people in the model."""
         return self.ratings.shape[1]
 
     def has_item(self, tmdb_id: int) -> bool:
+        """Whether the movie has enough ratings to be in the model."""
         return int(tmdb_id) in self._item_index
 
     def has_user(self, user_id: int) -> bool:
+        """Whether this MovieLens user id is in the model."""
         return int(user_id) in self._user_index
 
     # ---- item-based ----------------------------------------------------
@@ -67,6 +77,9 @@ class CollaborativeRecommender:
         return col.indices, col.data
 
     def user_scores(self, user_id: int) -> np.ndarray:
+        """How much this person should like every movie (model order); movies
+        they already rated get -inf so they are never suggested.
+        """
         rows, stars = self.user_ratings(user_id)
         centred = stars - stars.mean()
         profile = self._unit[rows].T @ centred  # (users,) dense

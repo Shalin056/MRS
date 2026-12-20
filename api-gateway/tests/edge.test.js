@@ -171,6 +171,19 @@ describe('G7 safety and housekeeping', () => {
     const res = await get(recordingMl(() => []), '/api/v1/genres');
     assert.match(res.headers['x-request-id'], /^[0-9a-f-]{36}$/);
   });
+  it('reuses a sensible incoming request id and forwards it', async () => {
+    let forwarded;
+    const ml = { get: async (_path, { requestId }) => { forwarded = requestId; return []; } };
+    const res = await request(appWith(ml)).get('/api/v1/genres').set('x-request-id', 'trace-42.a:b');
+    assert.equal(res.headers['x-request-id'], 'trace-42.a:b');
+    assert.equal(forwarded, 'trace-42.a:b');
+  });
+  for (const [what, bad] of [['a 10,000-character id', 'x'.repeat(10_000)], ['spaces and quotes', 'a b "c" <d>']]) {
+    it(`replaces ${what} with a fresh request id`, async () => {
+      const res = await request(appWith(recordingMl(() => []))).get('/api/v1/genres').set('x-request-id', bad);
+      assert.match(res.headers['x-request-id'], /^[0-9a-f-]{36}$/);
+    });
+  }
   it('rate limit replies are JSON and say when to retry', async () => {
     const app = appWith(recordingMl(() => []), { rateLimit: { windowMs: 60_000, max: 1 } });
     await request(app).get('/api/v1/genres');
@@ -182,5 +195,44 @@ describe('G7 safety and housekeeping', () => {
   it('does not rate limit the health check', async () => {
     const app = appWith({ get: async () => ({ status: 'ok' }) }, { rateLimit: { windowMs: 60_000, max: 1 } });
     for (let i = 0; i < 3; i += 1) assert.equal((await request(app).get('/health')).status, 200);
+  });
+});
+
+describe('G8 settings', () => {
+  it('uses the settings it is given, not the machine environment', () => {
+    process.env.RATE_LIMIT_MAX = '7';
+    try {
+      const c = loadConfig({ GATEWAY_PORT: '9999', RATE_LIMIT_MAX: '5', CACHE_TTL_SECONDS: '30' });
+      assert.equal(c.port, 9999);
+      assert.equal(c.rateLimit.max, 5);
+      assert.equal(c.cache.responseTtlMs, 30_000);
+    } finally {
+      delete process.env.RATE_LIMIT_MAX;
+    }
+  });
+  it('uses defaults for missing or blank settings', () => {
+    const c = loadConfig({ GATEWAY_PORT: '  ', LOG_LEVEL: '' });
+    assert.equal(c.port, 4000);
+    assert.equal(c.logLevel, 'info');
+    assert.deepEqual(c.corsOrigins, ['http://localhost:5173']);
+  });
+  for (const [name, value, why] of [
+    ['RATE_LIMIT_MAX', 'abc', /not a whole number/],
+    ['RATE_LIMIT_MAX', '1.5', /not a whole number/],
+    ['GATEWAY_PORT', '70000', /between 1 and 65535/],
+    ['ML_TIMEOUT_MS', '0', /between 100 and 120000/],
+    ['LOG_LEVEL', 'loud', /must be one of/],
+    ['ML_SERVICE_URL', 'not a url', /not a valid URL/],
+    ['ML_SERVICE_URL', 'ftp://x', /http or https/],
+  ]) {
+    it(`refuses ${name}=${value} with a message naming it`, () => {
+      assert.throws(() => loadConfig({ [name]: value }), (err) => err.message.includes(name) && why.test(err.message));
+    });
+  }
+  it("accepts Python's log level names and cleans up URLs and origins", () => {
+    const c = loadConfig({ LOG_LEVEL: 'WARNING', ML_SERVICE_URL: 'http://ml:8000/', CORS_ORIGINS: 'http://a.test, http://b.test,' });
+    assert.equal(c.logLevel, 'warn');
+    assert.equal(c.ml.baseUrl, 'http://ml:8000');
+    assert.deepEqual(c.corsOrigins, ['http://a.test', 'http://b.test']);
   });
 });

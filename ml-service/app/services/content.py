@@ -10,14 +10,17 @@ from sklearn.preprocessing import normalize
 
 
 class ContentRecommender:
+    """Story & cast similarity from the TF-IDF vectors made by pipeline/build_content.py."""
+
     def __init__(self, vectors: sp.csr_matrix):
         # L2-normalised rows: a dot product between two rows *is* their cosine
-        # similarity. One sparse mat-vec per query (~1 ms) instead of storing a
-        # dense 4800 x 4800 matrix (185 MB).
+        # similarity. One sparse mat-vec per query (a few ms) instead of storing
+        # a dense movie x movie matrix (10,287 x 10,287 float32 = ~420 MB).
         self._unit = normalize(vectors.tocsr().astype(np.float32), norm="l2", axis=1)
 
     @property
     def size(self) -> int:
+        """Number of movies (rows) in the model."""
         return self._unit.shape[0]
 
     def similarities(self, row: int) -> np.ndarray:

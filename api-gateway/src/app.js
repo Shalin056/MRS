@@ -11,6 +11,18 @@ import { notFound } from './lib/errors.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { createV1Router } from './routes/v1.js';
 
+// An incoming request id is only reused if it looks like an id (a UUID, a hex
+// string...). Anything else, such as a 10 KB value or text with spaces and
+// quotes, could flood or confuse the logs, so it is replaced by a fresh one.
+const SAFE_REQUEST_ID = /^[\w.:-]{1,128}$/;
+
+/**
+ * Build the Express app. `config` comes from loadConfig(), `ml` is the client
+ * from createMlClient() (or a fake in tests), `logger` a pino logger.
+ * Middleware order matters: request id and logging first, then security
+ * headers, CORS and compression, /health (not rate limited), the rate limit,
+ * the /api/v1 routes, a JSON 404, and last the error handler.
+ */
 export function createApp({ config, ml, logger }) {
   const app = express();
   app.disable('x-powered-by');
@@ -22,7 +34,8 @@ export function createApp({ config, ml, logger }) {
     pinoHttp({
       logger,
       genReqId: (req, res) => {
-        const id = req.headers['x-request-id'] || randomUUID();
+        const incoming = req.headers['x-request-id'];
+        const id = typeof incoming === 'string' && SAFE_REQUEST_ID.test(incoming) ? incoming : randomUUID();
         res.setHeader('x-request-id', id);
         return id;
       },

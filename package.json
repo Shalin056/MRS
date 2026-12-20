@@ -14,7 +14,10 @@
     "test:api": "npm --prefix api-gateway test",
     "test:web": "npm --prefix client test",
     "build:data": "cd ml-service && python -m pipeline.build_all",
-    "eval": "cd ml-service && python -m pipeline.evaluate"
+    "eval": "cd ml-service && python -m pipeline.evaluate",
+    "lint": "npm run lint:ml && npm run lint:api",
+    "lint:ml": "cd ml-service && ruff check .",
+    "lint:api": "npm --prefix api-gateway run lint"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

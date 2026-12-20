@@ -11,9 +11,9 @@ Where the tests live:
 
 | Part | Test file | Tests |
 |---|---|---|
-| Data pipeline | `ml-service/tests/test_pipeline.py` | 17 |
-| Recommendation service | `ml-service/tests/test_edge_cases.py`, `test_api.py`, `test_catalog.py`, `test_evaluation.py` | 95 |
-| API gateway | `api-gateway/tests/edge.test.js`, `app.test.js` | 58 |
+| Data pipeline | `ml-service/tests/test_pipeline.py` | 18 |
+| Recommendation service | `ml-service/tests/test_edge_cases.py`, `test_api.py`, `test_catalog.py`, `test_evaluation.py` | 98 |
+| API gateway | `api-gateway/tests/edge.test.js`, `app.test.js` | 71 |
 | Website | `client/src/test/edge.test.jsx`, `App.test.jsx` | 26 |
 
 Run them all with `npm test` from the repo root.
@@ -51,6 +51,7 @@ Run them all with `npm test` from the repo root.
 | D25 | People with few ratings, movies with few raters | Left out of the "Fans also liked" model (thresholds 500 and 50) | ✅ |
 | D26 | Half-star ratings (3.5 ★) | Stored exactly (as 7 half-stars) | ✅ |
 | D27 | Films full of everyday words ("life", "love", "family") matching everything | TF-IDF weighting: the worst such film went from 7.5% of all top-10 lists to under 1% (test R12 fails above 3%) | ✅ |
+| D28 | The same person rates the same film twice (e.g. two MovieLens ids for one TMDB film) | One rating kept (the last), never added together; the build stops if ratings were merged | ✅ |
 
 ## 2. Recommendation service (Python)
 
@@ -133,6 +134,7 @@ Run them all with `npm test` from the repo root.
 | E1 | A bug crashes a request | Standard JSON error "Something went wrong"; details only in the log | ✅ |
 | E2 | Wrong HTTP method (POST instead of GET) | Standard JSON error (405) | ✅ |
 | E3 | Following one request through the logs | The `x-request-id` is kept and returned | ✅ |
+| E3b | A caller sends a huge or odd request id (10,000 characters, spaces, quotes, non-English letters) | Replaced with a fresh id, so logs stay clean | ✅ |
 | E4 | A setting has a bad value (`HYBRID_CONTENT_WEIGHT=abc` or `=2`) | Refuses to start, naming the setting and the allowed range | ✅ |
 | E5 | A setting is blank | The default is used | ✅ |
 | E6 | Model files are missing | Refuses to start, saying which files and how to rebuild them | ✅ |
@@ -162,6 +164,8 @@ Run them all with `npm test` from the repo root.
 | G7c | Browser security | Security headers set (CSP, nosniff...), "X-Powered-By" hidden | ✅ |
 | G7d | A website at another address calls the API | Blocked by the browser (CORS allows only the configured site) | ✅ |
 | G7e | Someone floods the API | 120 requests a minute per address, then 429 with "retry after" headers | ✅ |
+| G7f | A caller sends a huge or odd `x-request-id` | Only ids of 1-128 letters, digits and `. _ : -` are reused and forwarded; others get a fresh UUID | ✅ |
+| G8 | A gateway setting is wrong (`RATE_LIMIT_MAX=abc`, port 70000, a bad URL or log level) | Refuses to start, naming the setting and the allowed values; blank means default; Python's log level names are accepted | ✅ |
 
 ## 4. Website (React)
 

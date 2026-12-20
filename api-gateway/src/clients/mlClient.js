@@ -7,10 +7,29 @@
 import { LRUCache } from 'lru-cache';
 import { HttpError, upstreamTimeout, upstreamUnavailable } from '../lib/errors.js';
 
+// Turn the service's HTTP reply into a result or an HttpError. A 2xx with a
+// JSON body is the answer; a 4xx with our error shape is passed through as
+// is; anything else (5xx, an HTML error page from a proxy...) becomes a 502.
+async function readReply(response, path, logger) {
+  const body = await response.json().catch(() => null);
+  if (response.ok && body !== null) return body;
+  if (response.status < 500 && body?.error) {
+    throw new HttpError(response.status, body.error.code, body.error.message, body.error.details);
+  }
+  logger?.error({ path, status: response.status }, 'ML service error');
+  throw new HttpError(502, 'ML_SERVICE_ERROR', 'The recommendation service failed to handle the request.');
+}
+
+/**
+ * Create the client. Options: baseUrl and timeoutMs of the ML service, the
+ * response cache's TTL and size, an optional pino logger, and fetchImpl (tests
+ * pass a fake). Returns { get(path, { requestId, useCache }), cacheSize() }.
+ */
 export function createMlClient({ baseUrl, timeoutMs, cacheTtlMs, cacheMaxEntries, logger, fetchImpl = fetch }) {
   const cache = new LRUCache({ max: cacheMaxEntries, ttl: cacheTtlMs });
-  const inFlight = new Map();
+  const inFlight = new Map(); // path -> promise of the request already under way
 
+  // One call to the service; a failed connection is retried once.
   async function request(path, requestId, attempt = 1) {
     let response;
     try {
@@ -26,16 +45,10 @@ export function createMlClient({ baseUrl, timeoutMs, cacheTtlMs, cacheMaxEntries
       }
       throw upstreamUnavailable();
     }
-
-    const body = await response.json().catch(() => null);
-    if (response.ok && body !== null) return body;
-    if (response.status < 500 && body?.error) {
-      throw new HttpError(response.status, body.error.code, body.error.message, body.error.details);
-    }
-    logger?.error({ path, status: response.status }, 'ML service error');
-    throw new HttpError(502, 'ML_SERVICE_ERROR', 'The recommendation service failed to handle the request.');
+    return readReply(response, path, logger);
   }
 
+  // Cached, de-duplicated GET. Failures are never cached, so the next call retries.
   async function get(path, { requestId, useCache = true } = {}) {
     if (useCache) {
       const hit = cache.get(path);

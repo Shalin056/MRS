@@ -13,7 +13,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-
 log = logging.getLogger("mrs.errors")
 
 
@@ -90,4 +89,5 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def _validation_error(_: Request, exc: RequestValidationError):
         details = [{"field": ".".join(str(p) for p in e["loc"][1:]), "message": e["msg"]} for e in exc.errors()]
-        return JSONResponse(status_code=422, content=_body("VALIDATION_ERROR", "Invalid request.", details))
+        # 400, matching the gateway (FastAPI's default would be 422).
+        return JSONResponse(status_code=400, content=_body("VALIDATION_ERROR", "Invalid request.", details))

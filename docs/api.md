@@ -25,7 +25,9 @@ The recommendation service behind the gateway exposes the same paths without the
 | 429 | `RATE_LIMITED` (120 requests / minute / IP by default) |
 | 502–504 | `ML_SERVICE_ERROR`, `ML_SERVICE_UNAVAILABLE`, `ML_SERVICE_TIMEOUT` |
 
-Every response has an `x-request-id` header; quote it when reporting a problem.
+Every response has an `x-request-id` header; quote it when reporting a problem. You can
+send your own (1-128 letters, digits and `. _ : -`) to trace a request; anything else is
+replaced with a fresh id.
 
 ## Endpoints
 

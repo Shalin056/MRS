@@ -1,7 +1,14 @@
 // Every error the API returns has the shape:
 //   { "error": { "code": "SOME_CODE", "message": "Human readable", "details"?: [...] } }
 
+/** An error with an HTTP status and a stable code, sent to the client as JSON. */
 export class HttpError extends Error {
+  /**
+   * @param {number} status  HTTP status, e.g. 404
+   * @param {string} code  machine-readable code, e.g. "MOVIE_NOT_FOUND"
+   * @param {string} message  human-readable explanation
+   * @param {Array<{field: string, message: string}>} [details]  per-field problems
+   */
   constructor(status, code, message, details) {
     super(message);
     this.status = status;

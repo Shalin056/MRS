@@ -17,8 +17,10 @@ catalog, m = 1,000. TMDB votes are used rather than MovieLens ratings because
 MovieLens stops in 2023, so films released since could never rank. The
 MovieLens average and count are kept alongside, for the "fans gave it" line.
 
-Storage: the 195 MB pandas pivot table becomes a sparse matrix with ratings
-stored as uint8 (rating * 2, MovieLens uses half stars) -> a few MB.
+Storage: instead of a dense pandas pivot table (the 2023 version's was 195 MB
+for far fewer movies and users), a sparse matrix stores only the ratings that
+exist, each as one byte (rating * 2, as MovieLens uses half stars): 9.3 million
+ratings in ~16.5 MB compressed.
 
 Run:  python -m pipeline.build_collaborative     (needs catalog.parquet first)
 """
@@ -42,6 +44,11 @@ POPULARITY_MIN_VOTES = 1000
 
 
 def load_ratings(catalog_ids: set[int]) -> pd.DataFrame:
+    """MovieLens ratings (userId, tmdbId, rating) for movies in our catalog.
+
+    links.csv maps MovieLens ids to TMDB ids; if two MovieLens ids point at
+    the same TMDB film, only the first is used (a known, tiny loss).
+    """
     links = pd.read_csv(paths.MOVIELENS_DIR / "links.csv", usecols=["movieId", "tmdbId"]).dropna()
     links["tmdbId"] = links["tmdbId"].astype("int64")
     links = links[links["tmdbId"].isin(catalog_ids)].drop_duplicates("tmdbId")
@@ -60,11 +67,14 @@ def load_ratings(catalog_ids: set[int]) -> pd.DataFrame:
 
 
 def build_popularity(catalog: pd.DataFrame, ratings: pd.DataFrame) -> pd.DataFrame:
+    """Every catalog movie's "Top rated" score (weighted TMDB votes, see the
+    module docstring) plus its MovieLens mean and count, best first."""
     votes = catalog[["tmdb_id", "vote_average", "vote_count"]].copy()
     votes["vote_average"] = votes["vote_average"].fillna(0.0).astype(float)
     votes["vote_count"] = votes["vote_count"].fillna(0).astype(float)
     voted = votes["vote_count"] > 0
-    global_mean = float((votes.loc[voted, "vote_average"] * votes.loc[voted, "vote_count"]).sum() / votes.loc[voted, "vote_count"].sum())
+    weighted_sum = (votes.loc[voted, "vote_average"] * votes.loc[voted, "vote_count"]).sum()
+    global_mean = float(weighted_sum / votes.loc[voted, "vote_count"].sum())  # C: the catalog's average vote
     v, r, m = votes["vote_count"], votes["vote_average"], POPULARITY_MIN_VOTES
     votes["score"] = (v / (v + m)) * r + (m / (v + m)) * global_mean
 
@@ -76,6 +86,15 @@ def build_popularity(catalog: pd.DataFrame, ratings: pd.DataFrame) -> pd.DataFra
 
 
 def build_matrix(ratings: pd.DataFrame) -> dict:
+    """The movie x user rating matrix, as arrays for np.savez.
+
+    One rating per person per movie. MovieLens has no duplicates today, but
+    if a pair ever appeared twice (say two MovieLens ids linked to the same
+    TMDB film), the sparse-matrix constructor would silently *add* the two
+    ratings (4 + 4 stars = 8). So duplicates are dropped explicitly first,
+    keeping the last one in the file, and the result is checked.
+    """
+    ratings = ratings.drop_duplicates(["userId", "tmdbId"], keep="last")
     per_user = ratings.groupby("userId").size()
     active_users = per_user[per_user > MIN_USER_RATINGS].index
     active = ratings[ratings["userId"].isin(active_users)]
@@ -91,7 +110,8 @@ def build_matrix(ratings: pd.DataFrame) -> dict:
     half_stars = np.rint(final["rating"].to_numpy() * 2).astype(np.uint8)
 
     matrix = sp.csr_matrix((half_stars, (rows, cols)), shape=(len(item_ids), len(user_ids)))
-    matrix.sum_duplicates()
+    if matrix.nnz != len(final) or matrix.data.max(initial=0) > 10:
+        raise ValueError("Rating matrix has merged or out-of-range ratings; check for duplicates.")
     log.info(
         "Rating matrix: %d movies x %d users, %d ratings (%.1f%% filled)",
         matrix.shape[0], matrix.shape[1], matrix.nnz, 100 * matrix.nnz / (matrix.shape[0] * matrix.shape[1]),
@@ -108,7 +128,9 @@ def build_matrix(ratings: pd.DataFrame) -> dict:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    catalog = pd.read_parquet(paths.ARTIFACTS_DIR / paths.CATALOG_FILE, columns=["tmdb_id", "vote_average", "vote_count"])
+    catalog = pd.read_parquet(
+        paths.ARTIFACTS_DIR / paths.CATALOG_FILE, columns=["tmdb_id", "vote_average", "vote_count"]
+    )
     ratings = load_ratings(set(catalog["tmdb_id"].tolist()))
 
     popularity = build_popularity(catalog, ratings)

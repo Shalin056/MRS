@@ -4,7 +4,14 @@ import { createApp } from './app.js';
 import { createMlClient } from './clients/mlClient.js';
 import { loadConfig } from './config.js';
 
-const config = loadConfig();
+let config;
+try {
+  config = loadConfig();
+} catch (err) {
+  // A bad setting: say which one and stop, rather than run with a surprise default.
+  console.error(`Cannot start the API gateway: ${err.message}`);
+  process.exit(1);
+}
 const logger = pino({
   level: config.logLevel,
   ...(config.nodeEnv === 'development' && { transport: { target: 'pino-pretty', options: { singleLine: true } } }),

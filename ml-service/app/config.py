@@ -32,6 +32,8 @@ def _int(name: str, default: int, low: int = 1, high: int = 1_000_000) -> int:
 
 @dataclass(frozen=True)
 class Settings:
+    """Every service setting, validated once at start-up (see from_env)."""
+
     artifacts_dir: Path
     log_level: str
     # Weight of the content score in the hybrid blend (the rest is collaborative).
@@ -46,7 +48,8 @@ class Settings:
     image_base_url: str
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
+        """Read settings from the environment; raise ValueError naming any invalid one."""
         return cls(
             artifacts_dir=Path(os.getenv("ARTIFACTS_DIR", str(ARTIFACTS_DIR))),
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),

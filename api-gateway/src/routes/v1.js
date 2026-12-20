@@ -11,6 +11,7 @@ const paging = {
   page: z.coerce.number().int().min(1).max(100).default(1),
   page_size: z.coerce.number().int().min(1).max(50).default(10),
 };
+// Build "?a=1&b=2" from the validated values (skipping unset ones), safely encoded.
 const qs = (params) => {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (value !== undefined) search.set(key, String(value));
@@ -18,8 +19,12 @@ const qs = (params) => {
   return s ? `?${s}` : '';
 };
 
-// Every route validates its input, then forwards a clean request to the ML
-// service (which already includes poster image URLs in each movie).
+/**
+ * The /api/v1 router. Every route validates its input, then forwards a clean
+ * request to the ML service and returns its JSON unchanged (movies already
+ * carry their poster URLs). Express 5 passes errors thrown by these async
+ * handlers to the error handler, so no try/catch is needed here.
+ */
 export function createV1Router({ ml }) {
   const router = Router();
   const call = (req, path) => ml.get(path, { requestId: req.id });
@@ -30,7 +35,12 @@ export function createV1Router({ ml }) {
 
   router.get(
     '/movies/search',
-    validate({ query: z.object({ q: z.string().trim().min(1).max(100), limit: z.coerce.number().int().min(1).max(25).default(8) }) }),
+    validate({
+      query: z.object({
+        q: z.string().trim().min(1).max(100),
+        limit: z.coerce.number().int().min(1).max(25).default(8),
+      }),
+    }),
     async (req, res) => {
       res.json(await call(req, `/movies/search${qs(req.valid.query)}`));
     },
@@ -73,9 +83,13 @@ export function createV1Router({ ml }) {
     },
   );
 
-  router.get('/users/sample', validate({ query: z.object({ limit: z.coerce.number().int().min(1).max(50).default(8) }) }), async (req, res) => {
-    res.json(await call(req, `/users/sample${qs(req.valid.query)}`));
-  });
+  router.get(
+    '/users/sample',
+    validate({ query: z.object({ limit: z.coerce.number().int().min(1).max(50).default(8) }) }),
+    async (req, res) => {
+      res.json(await call(req, `/users/sample${qs(req.valid.query)}`));
+    },
+  );
 
   router.get('/users/:id', validate({ params: z.object({ id }) }), async (req, res) => {
     res.json(await call(req, `/users/${req.valid.params.id}`));

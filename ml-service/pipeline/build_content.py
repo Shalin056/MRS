@@ -22,7 +22,7 @@ Steps (same idea as the original research notebook, cleaned up):
 Outputs (in ml-service/artifacts/):
   catalog.parquet       one row per movie with the fields the website shows,
                         including TMDB poster and backdrop paths
-  content_vectors.npz   sparse (movies x 5000) term-count matrix, row-aligned
+  content_vectors.npz   sparse (movies x 5000) TF-IDF weight matrix, row-aligned
                         with the catalog. Cosine similarity is computed on
                         demand, so the all-pairs matrix is never stored.
 
@@ -181,7 +181,10 @@ def main() -> None:
             "movies": int(len(catalog)),
             "newest_year": int(catalog["release_year"].max()),
             "features": int(vectors.shape[1]),
-            "vectorizer": f"TfidfVectorizer(max_features={MAX_FEATURES}, stop_words='english', sublinear_tf=True) on stemmed tags",
+            "vectorizer": (
+                f"TfidfVectorizer(max_features={MAX_FEATURES}, stop_words='english', sublinear_tf=True)"
+                " on stemmed tags"
+            ),
             "min_runtime_minutes": MIN_RUNTIME_MINUTES,
         },
     )
