@@ -1,6 +1,7 @@
 import { api } from '../api/client.js';
 import { ResultsSection } from '../components/ResultsSection.jsx';
 import { SearchBox } from '../components/SearchBox.jsx';
+import { arrowKeyHandler } from '../hooks/useArrowKeys.js';
 
 // Plain-language names for the three recommendation methods. The API ids
 // (hybrid / content / collaborative) never appear on screen.
@@ -20,14 +21,21 @@ export function SimilarView({ movie, strategy, onSelectMovie, onStrategy, onShow
 
       {movie ? (
         <>
-          <div className="segmented" role="radiogroup" aria-label="What kind of suggestions?">
+          <div
+            className="segmented"
+            role="radiogroup"
+            aria-label="What kind of suggestions?"
+            onKeyDown={arrowKeyHandler(STRATEGIES.map((s) => s.id), strategy, onStrategy)}
+          >
             <span className="segmented__label">Show me:</span>
             {STRATEGIES.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 role="radio"
+                data-id={s.id}
                 aria-checked={s.id === strategy}
+                tabIndex={s.id === strategy ? 0 : -1}
                 className={s.id === strategy ? 'is-active' : ''}
                 onClick={() => onStrategy(s.id)}
               >

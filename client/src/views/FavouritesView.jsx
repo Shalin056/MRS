@@ -70,8 +70,8 @@ export function FavouritesView({ onShowDetails, onSelectMovie }) {
   // skips such ids and lists them; drop them here and say so.
   const load = async (page, signal) => {
     const data = await api.forMovies(favourites.map((m) => m.tmdb_id), page, { signal });
-    if (data.ignored_ids?.length) {
-      const gone = favourites.filter((m) => data.ignored_ids.includes(m.tmdb_id));
+    const gone = favourites.filter((m) => data.ignored_ids?.includes(m.tmdb_id));
+    if (gone.length) {
       setMessage(`${gone.map((m) => m.title).join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer available, so we removed ${gone.length === 1 ? 'it' : 'them'}.`);
       setFavourites((list) => list.filter((m) => !data.ignored_ids.includes(m.tmdb_id)));
     }

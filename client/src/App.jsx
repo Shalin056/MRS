@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { MovieDetails } from './components/MovieDetails.jsx';
+import { arrowKeyHandler } from './hooks/useArrowKeys.js';
 import { FavouritesView } from './views/FavouritesView.jsx';
 import { PopularView } from './views/PopularView.jsx';
 import { SimilarView } from './views/SimilarView.jsx';
@@ -36,9 +37,18 @@ export default function App() {
       </h1>
       <p className="tagline">Find your next favourite movie.</p>
 
-      <nav className="tabs" role="tablist" aria-label="Ways to find movies">
+      <nav className="tabs" role="tablist" aria-label="Ways to find movies" onKeyDown={arrowKeyHandler(TABS.map((t) => t.id), tab, setTab)}>
         {TABS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'is-active' : ''} onClick={() => setTab(t.id)}>
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            data-id={t.id}
+            aria-selected={tab === t.id}
+            tabIndex={tab === t.id ? 0 : -1}
+            className={tab === t.id ? 'is-active' : ''}
+            onClick={() => setTab(t.id)}
+          >
             {t.label}
           </button>
         ))}

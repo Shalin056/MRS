@@ -132,3 +132,83 @@ def test_rating_matrix_keeps_only_active_users_and_known_movies(monkeypatch):
     assert arrays["user_ids"].tolist() == [1, 2]
     assert arrays["item_tmdb_ids"].tolist() == [10, 20]   # 30 and 40 have one rating each
     assert sorted(arrays["data"].tolist()) == [4, 7, 8, 9]  # half-stars: 2.0->4, 3.5->7, 4.0->8, 4.5->9
+
+
+# ---- step 0: talking to the TMDB API ---------------------------------------------
+class FakeResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, *_):
+        return json.dumps(self.body).encode()
+
+
+def http_error(code, retry_after=None):
+    import urllib.error
+    from email.message import Message
+
+    headers = Message()
+    if retry_after:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError("https://api.themoviedb.org/3/x", code, "err", headers, None)
+
+
+def scripted_urlopen(monkeypatch, script):
+    """Replace urlopen with one that raises/returns the scripted items in order."""
+    calls = []
+
+    def fake(url, timeout):
+        calls.append(url)
+        item = script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return FakeResponse(item)
+
+    monkeypatch.setattr(fetch_tmdb.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(fetch_tmdb.time, "sleep", lambda s: None)
+    return calls
+
+
+def test_api_retries_when_rate_limited_then_succeeds(monkeypatch):
+    calls = scripted_urlopen(monkeypatch, [http_error(429, "1"), http_error(503), {"id": 5}])
+    assert fetch_tmdb.get_json("/movie/5", {}, "KEY") == {"id": 5}
+    assert len(calls) == 3
+
+
+def test_api_gives_up_after_max_tries(monkeypatch):
+    scripted_urlopen(monkeypatch, [http_error(500)] * fetch_tmdb.MAX_TRIES)
+    with pytest.raises(fetch_tmdb.FetchError, match="gave up"):
+        fetch_tmdb.get_json("/movie/5", {}, "KEY")
+
+
+def test_api_missing_movie_is_skipped_not_retried(monkeypatch):
+    calls = scripted_urlopen(monkeypatch, [http_error(404)])
+    with pytest.raises(fetch_tmdb.FetchError, match="not found"):
+        fetch_tmdb.get_json("/movie/5", {}, "KEY")
+    assert len(calls) == 1
+
+
+def test_api_wrong_key_stops_with_a_clear_message(monkeypatch):
+    scripted_urlopen(monkeypatch, [http_error(401)])
+    with pytest.raises(SystemExit, match="TMDB_API_KEY"):
+        fetch_tmdb.get_json("/movie/5", {}, "KEY")
+
+
+def test_api_key_never_appears_in_errors(monkeypatch):
+    scripted_urlopen(monkeypatch, [http_error(500)] * fetch_tmdb.MAX_TRIES)
+    with pytest.raises(fetch_tmdb.FetchError) as err:
+        fetch_tmdb.get_json("/movie/5", {}, "SECRET123")
+    assert "SECRET123" not in str(err.value)
+
+
+def test_missing_key_explains_where_to_put_it(monkeypatch, tmp_path):
+    monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    monkeypatch.setattr(fetch_tmdb.paths, "REPO_DIR", tmp_path)  # no .env there
+    with pytest.raises(SystemExit, match=r"\.env"):
+        fetch_tmdb._api_key()
