@@ -1,6 +1,6 @@
 # The MRS Handbook
 
-Everything about the Movie Recommendation System, from start to finish, in
+Everything about Memoirly (code name MRS), from start to finish, in
 plain language. You don't need to know programming to read Parts 1 to 4.
 Parts 5 to 8 go into the code, still explaining every term the first time it
 appears.
@@ -24,7 +24,7 @@ appears.
   - [11. Similar story & cast](#11-similar-story--cast-content-based)
   - [12. Fans also liked](#12-fans-also-liked-collaborative-filtering)
   - [13. Best picks](#13-best-picks-hybrid)
-  - [14. Picks for you](#14-picks-for-you-from-favourites)
+  - [14. Suggestions from your memoir](#14-suggestions-from-your-memoir)
   - [15. Top rated](#15-top-rated-weighted-rating)
   - [16. Personal picks for MovieLens users (API only)](#16-personal-picks-for-movielens-users-api-only)
   - [17. Search](#17-search)
@@ -53,8 +53,9 @@ appears.
 
 ## 1. What MRS is
 
-MRS (Movie Recommendation System) is a website that helps you decide what to
-watch next. You tell it about movies you like; it suggests others you will
+Memoirly is a website that helps you decide what to watch next. (Its code
+name, used for the repository and in the code, is MRS: Movie Recommendation
+System.) You tell it about movies you like; it suggests others you will
 probably enjoy. There is no sign-up and nothing to install for visitors.
 
 It knows **10,287 feature films** released between 1915 and 2026, and learns
@@ -65,9 +66,9 @@ properly structured system (see [Part 9](#part-9--history-and-credits)).
 
 ## 2. A tour of the website
 
-The page has three tabs at the top.
+The page has three tabs at the top: **Discover**, **My memoir** and **Top rated**.
 
-**Find similar movies** (the first tab)
+**Discover** (the first tab)
 
 1. When the page opens, it already shows all-time favourites, so there is
    something to click straight away.
@@ -80,13 +81,15 @@ The page has three tabs at the top.
    - **Similar story & cast**: the same kind of story, genre, actors or director.
    - **Fans also liked**: movies that people who loved this one also loved.
 5. Ten movies appear. **Show more** gives the next ten (up to 100).
-6. On any movie: **About this movie** opens its details (story, genre,
+6. On any movie: **Details** (or clicking the poster) opens its details (story, genre,
    rating, length, language, director, writers, cast, studios).
-   **More like this** starts again from that movie.
+   **More like this** starts again from that movie, and the **♡** button adds
+   it to your memoir.
 
-**Picks for you**
+**My memoir**
 
-Add up to 10 movies you love. You get suggestions that fit *all* of them.
+Your memoir is the list of movies you loved. Add up to 10 (search for them
+here, or press ♡ on any movie) and you get suggestions that fit *all* of them.
 The list is remembered in your browser, so it is still there next time. Not
 sure what to add? **See an example** fills in three Pixar films.
 
@@ -95,7 +98,20 @@ sure what to add? **See an example** fills in three Pixar films.
 The best-loved movies of all time, optionally for one genre (Animation,
 Horror, Romance...).
 
-Clicking the title at the top always brings you back to the start.
+Clicking the **Memoirly** logo always brings you back to the start.
+
+**The black-and-white look.** The site is styled like an old noir film:
+near-black background, posters in black and white, light film grain. Colour
+comes back in two ways:
+
+1. **The movie you pick.** Its poster and its suggestions appear in colour,
+   fading in like film being developed, and the site's highlight colour (logo,
+   buttons, labels) becomes that film's main colour: amber for *The
+   Godfather*, sky blue for *Spirited Away*. A film that is itself black and
+   white (*Schindler's List*) leaves the site grey.
+2. **Your memoir.** Movies in it are always in colour, and the whole site
+   warms up a little with each one, reaching full colour at 5 movies. A meter
+   on the My memoir tab shows how far along you are.
 
 ## 3. Words you will meet
 
@@ -435,7 +451,7 @@ more story & cast means more variety but fewer hits.
 cast alone and the site shows: *"Not many people have rated this movie yet,
 so these are based on its story, genre and cast."*
 
-## 14. Picks for you (from favourites)
+## 14. Suggestions from your memoir
 
 You give 1 to 10 movies. For each one, compute both percentile-rank lists as
 in Best picks. Average the story ranks over all favourites, average the fans
@@ -521,16 +537,18 @@ MRS/
 │   ├── nginx.conf, Dockerfile    How the built site is served in Docker
 │   └── src/
 │       ├── main.jsx              Starts React
-│       ├── App.jsx               Title, tabs, which view is shown, details pop-up
+│       ├── App.jsx               Top bar, tabs, which view is shown, the colour theme
+│       ├── memoir/MemoirContext.jsx  The memoir: shared list, saving, colour level
+│       ├── lib/posterColour.js   Reads a poster's main colour
 │       ├── api/client.js         All calls to the API; error codes → friendly sentences
 │       ├── views/
-│       │   ├── SimilarView.jsx   "Find similar movies" tab
-│       │   ├── FavouritesView.jsx "Picks for you" tab (+ saved list handling)
+│       │   ├── SimilarView.jsx   "Discover" tab
+│       │   ├── MemoirView.jsx    "My memoir" tab
 │       │   └── PopularView.jsx   "Top rated" tab
 │       ├── components/
 │       │   ├── SearchBox.jsx     Search with live suggestions and "did you mean"
-│       │   ├── MovieCard.jsx     Poster card, grid, placeholder poster
-│       │   ├── MovieDetails.jsx  The "About this movie" pop-up
+│       │   ├── MovieCard.jsx     Poster card, grid, ♡ button, placeholders
+│       │   ├── MovieDetails.jsx  The details pop-up
 │       │   ├── ResultsSection.jsx A paged list with loading/error/empty states
 │       │   ├── Pagination.jsx    "← Previous · Page n · Show more →"
 │       │   └── Status.jsx        Loading spinner, error and empty messages
@@ -538,7 +556,7 @@ MRS/
 │       │   ├── useAsync.js       Load data, cancel stale requests
 │       │   ├── useDebounce.js    Wait until typing pauses
 │       │   └── useArrowKeys.js   Arrow-key movement in tabs and options
-│       ├── styles/theme.css      The green theme, responsive
+│       ├── styles/theme.css      The black-and-white (noir) theme, responsive
 │       └── test/                 Website tests
 │
 ├── api-gateway/                  THE PUBLIC API (Node.js + Express)
@@ -708,7 +726,27 @@ previous request when the input changes, so answers can't arrive out of order.
 - Images have text alternatives.
 - The layout adapts down to very narrow phones.
 
-**Saved favourites** are checked when loaded: anything broken (edited by
+**The look** (`styles/theme.css`). Three fonts, bundled with the site (no
+calls to Google): *Playfair Display* for titles, like old title cards;
+*Courier Prime* for small labels, like typewritten credits; *Inter* for normal
+text. The colour effect rests on two CSS variables that `App.jsx` sets on the
+page:
+
+| Variable | Meaning | Set from |
+|---|---|---|
+| `--memoir` | 0 to 1: how much colour the whole site has | memoir size ÷ 5 |
+| `--accent` | the highlight colour | main colour of the picked movie, else of the latest memoir entry; silver if none |
+
+Grey posters use `filter: grayscale(...)`; anything marked `is-vivid` (the
+picked movie, its suggestions, memoir entries) is shown in full colour. A
+poster's main colour is read in the browser from a tiny 92-pixel copy
+(`lib/posterColour.js`): each pixel votes for its hue, weighted by how
+colourful it is; greys count for nothing, so a black-and-white poster gives no
+colour. TMDB's image server allows this (it sends
+`Access-Control-Allow-Origin: *`). Visitors who turned off animations in their
+device settings get the colours without the fades or film grain movement.
+
+**The saved memoir** is checked when loaded: anything broken (edited by
 hand, wrong type, duplicates, more than 10) is ignored. If the browser refuses
 to save (private mode), everything still works; the list just isn't remembered.
 
@@ -741,7 +779,7 @@ to save (private mode), everything still works; the list just isn't remembered.
 | **Code quality checks** | Tools that catch mistakes and inconsistent style automatically | Ruff (Python) and ESLint (JavaScript) run on every push; `npm run lint` locally |
 | **Reproducibility and provenance** | Anyone can rebuild the same thing and see how it was made | Frozen MovieLens release, stable sort orders, `manifest.json`, `snapshot.json` |
 | **Containerisation** | Package each service with everything it needs | One Dockerfile per service; `docker-compose.yml` wires them with health checks |
-| **Continuous integration** | Test every change automatically | GitHub Actions runs both linters and all 213 tests, and builds the site, on every push |
+| **Continuous integration** | Test every change automatically | GitHub Actions runs both linters and all 219 tests, and builds the site, on every push |
 | **Testing pyramid** | Many small fast tests, fewer bigger ones | Unit tests (pipeline rules, maths), service tests (real models), gateway tests with fake upstreams, website tests in a simulated browser |
 | **Data structures for scale** | Store only what matters | Sparse matrices, one-byte half-star ratings, on-demand similarity instead of an all-pairs table |
 
@@ -867,17 +905,17 @@ disk space for the raw files):
 
 ## 28. Testing and measuring quality
 
-**213 automated tests**, all run by `npm test` and on GitHub for every push:
+**219 automated tests**, all run by `npm test` and on GitHub for every push:
 
 | Part | Tests | What they cover |
 |---|---|---|
 | Data pipeline | 18 | Cleaning rules, missing fields, resuming downloads, TMDB retries, key safety, ratings thresholds, duplicate ratings, weighted rating |
 | Recommendation service | 98 | Every address with the real models; 60+ edge cases (search, ids, paging, fallbacks, favourites, errors, settings); the accuracy method and quality guard |
 | API gateway | 71 | Input rules, hostile input, upstream crashes/timeouts/bad replies, caching, CORS, security headers, rate limiting, request ids, settings |
-| Website | 26 | The three tabs, friendly errors, saved-list problems, typos, request races, missing data, keyboard use, no jargon |
+| Website | 32 | The three tabs, the memoir and its colour, poster colours, friendly errors, saved-list problems, typos, request races, missing data, keyboard use, no jargon |
 
 Every edge case, what happens, and the test that proves it:
-**[EDGE_CASES.md](EDGE_CASES.md)** (about 115 situations).
+**[EDGE_CASES.md](EDGE_CASES.md)** (about 120 situations).
 
 ### Measuring recommendation quality
 
@@ -891,7 +929,7 @@ recommenders, a **hold-out test** (`ml-service/pipeline/evaluate.py`):
 3. Remove those hidden ratings from the "Fans also liked" model too, so no
    method can peek.
 4. Give each method what the website gets: up to 10 of the person's remaining
-   4★+ movies as favourites (like "Picks for you").
+   4★+ movies as favourites (like "My memoir").
 5. Each method suggests 10 movies the person hasn't rated, and we count how
    many are hidden answers.
 
@@ -1026,7 +1064,7 @@ every edge case tested and listed.
 | Raw word counts | TF-IDF |
 | Collaborative script asked questions in the terminal | Item-based, favourites, personal and Top rated, as an API |
 | Technical words on the page ("Content-based", "Enter your User ID") | Everyday words; favourites instead of user ids |
-| No tests or documentation | 213 tests, linters, an accuracy test, CI, handbook, API reference, edge-case list |
+| No tests or documentation | 219 tests, linters, an accuracy test, CI, handbook, API reference, edge-case list |
 
 The original notebooks are kept in [`notebooks/`](../notebooks).
 

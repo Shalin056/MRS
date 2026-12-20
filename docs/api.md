@@ -90,7 +90,7 @@ Full details: everything in a list item plus `overview`, `tagline`, `runtime`,
 ### `GET /recommendations/for-movies?ids=862,12,9806&page=1`
 
 Recommendations for someone who loves all of the given movies (1-10 TMDB ids,
-comma-separated). Used by the website's *Picks for you* tab. The response has
+comma-separated). Used by the website's *My memoir* tab. The response has
 `"strategy": "favourites"` and a `sources` list instead of `source`; the chosen
 movies never appear in the results. Ids that aren't in the catalog (for example a
 favourite dropped by a data refresh) are skipped and listed in `ignored_ids`; only if

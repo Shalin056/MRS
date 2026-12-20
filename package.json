@@ -2,7 +2,7 @@
   "name": "mrs",
   "version": "2.1.0",
   "private": true,
-  "description": "Movie Recommendation System: find your next favourite movie (content-based, collaborative and hybrid recommendations).",
+  "description": "Memoirly (MRS): find your next favourite movie (content-based, collaborative and hybrid recommendations).",
   "scripts": {
     "setup": "npm install && npm --prefix api-gateway install && npm --prefix client install && pip install -r ml-service/requirements-dev.txt",
     "dev": "concurrently -k -n ml,api,web -c green,yellow,cyan \"npm:dev:ml\" \"npm:dev:api\" \"npm:dev:web\"",

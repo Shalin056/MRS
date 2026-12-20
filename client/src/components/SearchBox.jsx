@@ -8,7 +8,7 @@ import { useDebounce } from '../hooks/useDebounce.js';
  * `keepText`: leave the chosen title in the box (true) or clear it (false,
  * handy when adding several favourites in a row).
  */
-export function SearchBox({ onSelect, placeholder = 'Type a movie you like, e.g. Toy Story', buttonLabel = 'Find movies', keepText = true, label = 'Movie title' }) {
+export function SearchBox({ onSelect, placeholder = 'Type a movie you loved, like Casablanca', buttonLabel = 'Find movies', keepText = true, label = 'Movie title' }) {
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);

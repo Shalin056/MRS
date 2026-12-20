@@ -60,7 +60,7 @@ query is one sparse matrix-vector product over the whole catalog.
 | **Content** (*Similar story & cast*) | TF-IDF (5,000 terms, English stop words, sublinear tf) over stemmed tags: overview, genres, keywords, top-5 cast, directors, studios. Multi-word names are joined into single tokens. TF-IDF replaced raw counts in v2.1, which cut the worst "hub" from 7.5% to under 1% of top-10 lists. |
 | **Collaborative, item-based** (*Fans also liked*) | Each movie is its vector of user ratings. `NOT_ENOUGH_RATINGS` for movies outside the matrix. |
 | **Hybrid** (*Best picks*) | Percentile ranks (`rankdata`, ties averaged) of both score vectors, blended `w·content + (1−w)·collab`, w = 0.5. Ranks, because raw collaborative cosines are ~4× larger. Falls back to content (`fallback: "content"`) for unrated movies. |
-| **Favourites** (*Picks for you*) | Mean content rank over all favourites, mean collaborative rank over the rated ones, blended as above; the favourites are excluded. Unknown ids are skipped and returned as `ignored_ids`. |
+| **Favourites** (*My memoir*) | Mean content rank over all favourites, mean collaborative rank over the rated ones, blended as above; the favourites are excluded. Unknown ids are skipped and returned as `ignored_ids`. |
 | **Personalised** (API only) | Mean-centred user ratings projected through the normalised item vectors; rated movies excluded; unknown or zero-variance users fall back to popular. |
 | **Popular** (*Top rated*) | IMDb weighted rating over TMDB votes, `v/(v+m)·R + m/(v+m)·C`, m = 1,000, C = 6.99 (catalog mean), so 2024-26 films rank too. MovieLens mean/count kept for display. |
 
@@ -125,10 +125,10 @@ query is one sparse matrix-vector product over the whole catalog.
 
 ## Testing
 
-213 tests: pipeline 18 (pytest, synthetic data and a fake TMDB), ml-service 98
+219 tests: pipeline 18 (pytest, synthetic data and a fake TMDB), ml-service 98
 (pytest + FastAPI TestClient on the real artifacts, plus a 150-person accuracy
 guard), gateway 71 (node:test +
-supertest with a fake upstream), client 26 (Vitest + Testing Library + jsdom).
+supertest with a fake upstream), client 32 (Vitest + Testing Library + jsdom).
 GitHub Actions runs all of them and builds the client on every push. Each
 edge-case id in [EDGE_CASES.md](EDGE_CASES.md) appears in its test's name.
 

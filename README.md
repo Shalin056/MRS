@@ -1,14 +1,21 @@
-# MRS: Movie Recommendation System
+# Memoirly
+
+*Your taste, remembered.* (Project code name: MRS, Movie Recommendation System.)
 
 [![CI](https://github.com/Shalin056/MRS/actions/workflows/ci.yml/badge.svg)](https://github.com/Shalin056/MRS/actions/workflows/ci.yml)
 
 A website that helps anyone find their next favourite movie. No sign-up and no
 technical knowledge needed.
 
-- **Find similar movies:** type a movie you enjoyed, then choose *Best picks*,
+- **Discover:** type a movie you enjoyed, then choose *Best picks*,
   *Similar story & cast* or *Fans also liked*.
-- **Picks for you:** add up to 10 movies you love and get suggestions that fit all of them.
+- **My memoir:** add up to 10 movies you love and get suggestions that fit all of them.
 - **Top rated:** the best-loved movies of all time, by genre.
+
+The site looks like an old black-and-white film. Colour comes back only where
+your taste comes in: the movie you pick and its suggestions appear in colour,
+the site takes on that film's main colour, and the whole page warms up as your
+memoir grows (full colour at 5 movies).
 
 It knows **10,287 films from 1915 to 2026** (TMDB, December 2026) and learns from
 **9.3 million ratings** by 10,773 people (MovieLens 32M).
@@ -21,7 +28,7 @@ It knows **10,287 films from 1915 to 2026** (TMDB, December 2026) and learns fro
 | Document | What's in it |
 |---|---|
 | [docs/HANDBOOK.md](docs/HANDBOOK.md) | The complete guide, start to finish |
-| [docs/EDGE_CASES.md](docs/EDGE_CASES.md) | ~115 unusual situations, what happens in each, and the test that proves it |
+| [docs/EDGE_CASES.md](docs/EDGE_CASES.md) | ~120 unusual situations, what happens in each, and the test that proves it |
 | [docs/architecture.md](docs/architecture.md) | Design decisions for developers, in brief |
 | [docs/api.md](docs/api.md) | Every API address, with examples |
 | [data/README.md](data/README.md) | Where the data comes from and how to rebuild it |
@@ -70,7 +77,7 @@ or get an API key to run the site. Posters load straight from TMDB's image serve
 npm test
 ```
 
-**213 automated tests**, also run by GitHub Actions on every push, together with
+**219 automated tests**, also run by GitHub Actions on every push, together with
 the linters (`npm run lint`: Ruff for Python, ESLint for the gateway):
 
 | Part | Tests |
@@ -78,7 +85,7 @@ the linters (`npm run lint`: Ruff for Python, ESLint for the gateway):
 | Data pipeline | 18 |
 | Recommendation service | 98 |
 | API gateway | 71 |
-| Website | 26 |
+| Website | 32 |
 
 ### How good are the suggestions?
 

@@ -1,7 +1,7 @@
 export function Loading({ label = 'Loading…' }) {
   return (
     <p className="status" role="status">
-      <span className="spinner" aria-hidden="true" /> {label}
+      <span className="reel" aria-hidden="true" /> {label}
     </p>
   );
 }

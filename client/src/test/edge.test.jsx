@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
 import { useAsync } from '../hooks/useAsync.js';
-import { loadSaved } from '../views/FavouritesView.jsx';
+import { loadSaved } from '../memoir/MemoirContext.jsx';
 
 const movie = (tmdb_id, title, extra = {}) => ({ tmdb_id, title, release_year: 2008, genres: ['Drama'], vote_average: 7.5, poster_url: null, ...extra });
 const json = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const openFavourites = async (user) => user.click(screen.getByRole('tab', { name: 'Picks for you' }));
+const openFavourites = async (user) => user.click(screen.getByRole('tab', { name: 'My memoir' }));
 
 describe('C1-C3 problems reaching the server are explained in plain words', () => {
   it('C1 offline', async () => {
@@ -84,10 +84,10 @@ describe('C4-C9 favourites ("Picks for you")', () => {
     await openFavourites(user);
     for (let i = 0; i < 2; i += 1) {
       await user.type(screen.getByRole('combobox', { name: /add a movie/i }), 'toy');
-      await user.click(await screen.findByRole('option', { name: /Toy Story/ }));
+      await user.click(await screen.findByRole('option', { name: /Toy Story/ }, { timeout: 3000 }));
     }
-    expect(within(screen.getByRole('list', { name: 'Movies you love' })).getAllByRole('listitem')).toHaveLength(1);
-    expect(screen.getByText('Toy Story is already in your list.')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Your memoir' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('Toy Story is already in your memoir.')).toBeInTheDocument();
   });
 
   it('C6 movies that no longer exist are removed, with a note', async () => {
@@ -100,7 +100,7 @@ describe('C4-C9 favourites ("Picks for you")', () => {
     render(<App />);
     await openFavourites(user);
     expect(await screen.findByText(/Gone Movie is no longer available/)).toBeInTheDocument();
-    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Movies you love' })).getAllByRole('listitem')).toHaveLength(1));
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Your memoir' })).getAllByRole('listitem')).toHaveLength(1));
     expect(JSON.parse(localStorage.getItem('mrs:favourites'))).toEqual([{ tmdb_id: 862, title: 'Toy Story' }]);
   });
 
@@ -111,7 +111,7 @@ describe('C4-C9 favourites ("Picks for you")', () => {
     render(<App />);
     await openFavourites(user);
     await user.click(await screen.findByRole('button', { name: 'Start a new list' }));
-    expect(screen.queryByRole('list', { name: 'Movies you love' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Your memoir' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'See an example' })).toBeInTheDocument();
   });
 
@@ -181,7 +181,7 @@ describe('C14-C17 display', () => {
     serve({ '/api/v1/recommendations/popular': () => page([movie(1, 'Mystery Film', { release_year: null, vote_average: 0, poster_url: null })]) });
     render(<App />);
     const card = (await screen.findByText('Mystery Film')).closest('li');
-    expect(card).toHaveTextContent('🎬');
+    expect(card.querySelector('.poster--empty')).toHaveAttribute('data-title', 'Mystery Film');
     expect(card).not.toHaveTextContent('★');
     expect(card).not.toHaveTextContent('()');
   });
@@ -200,7 +200,7 @@ describe('C14-C17 display', () => {
     serve({ '/api/v1/movies/278': () => error('MOVIE_NOT_FOUND', 404) });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: 'About this movie' }));
+    await user.click(await screen.findByRole('button', { name: 'Details' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't find that movie.");
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(document.querySelector('dialog.details')).toBeNull());
@@ -211,14 +211,14 @@ describe('C18 keyboard', () => {
   it('arrow keys move between tabs, Home/End jump to the ends', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const first = screen.getByRole('tab', { name: 'Find similar movies' });
+    const first = screen.getByRole('tab', { name: 'Discover' });
     first.focus();
     await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Picks for you' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'My memoir' })).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{End}');
     expect(screen.getByRole('tab', { name: 'Top rated' })).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{ArrowRight}'); // wraps around
-    expect(screen.getByRole('tab', { name: 'Find similar movies' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Discover' })).toHaveAttribute('aria-selected', 'true');
   });
   it('only the selected tab is in the Tab order', () => {
     render(<App />);

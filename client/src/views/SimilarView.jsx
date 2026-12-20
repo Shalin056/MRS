@@ -1,4 +1,5 @@
 import { api } from '../api/client.js';
+import { MemoirButton, Poster } from '../components/MovieCard.jsx';
 import { ResultsSection } from '../components/ResultsSection.jsx';
 import { SearchBox } from '../components/SearchBox.jsx';
 import { arrowKeyHandler } from '../hooks/useArrowKeys.js';
@@ -11,43 +12,72 @@ export const STRATEGIES = [
   { id: 'collaborative', label: 'Fans also liked', help: 'Movies that people who loved this one also loved.' },
 ];
 
+/**
+ * "Discover": pick a movie you liked, get similar ones. Until a movie is
+ * picked the page is a black-and-white hero; the picked movie and its
+ * suggestions then appear in colour.
+ */
 export function SimilarView({ movie, strategy, onSelectMovie, onStrategy, onShowDetails }) {
   const current = STRATEGIES.find((s) => s.id === strategy);
 
   return (
     <>
-      <p className="lead">Tell us a movie you enjoyed and we'll find others you'll probably like.</p>
-      <SearchBox onSelect={onSelectMovie} />
+      <section className={`hero${movie ? ' hero--compact' : ''}`}>
+        {!movie && <p className="eyebrow">Tonight's feature is up to you</p>}
+        {!movie && (
+          <h1 className="hero__title">
+            Every story you loved, <em>remembered</em>.
+          </h1>
+        )}
+        <p className="lead">Tell us a movie you enjoyed and we'll find others you'll probably like.</p>
+        <SearchBox onSelect={onSelectMovie} />
+      </section>
 
       {movie ? (
         <>
-          <div
-            className="segmented"
-            role="radiogroup"
-            aria-label="What kind of suggestions?"
-            onKeyDown={arrowKeyHandler(STRATEGIES.map((s) => s.id), strategy, onStrategy)}
-          >
-            <span className="segmented__label">Show me:</span>
-            {STRATEGIES.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                role="radio"
-                data-id={s.id}
-                aria-checked={s.id === strategy}
-                tabIndex={s.id === strategy ? 0 : -1}
-                className={s.id === strategy ? 'is-active' : ''}
-                onClick={() => onStrategy(s.id)}
+          <section className="feature is-vivid" aria-label={`Now showing: ${movie.title}`}>
+            <Poster movie={movie} className="feature__poster" />
+            <div className="feature__text">
+              <p className="eyebrow">Now showing</p>
+              <h2 className="feature__title">
+                {movie.title} {movie.release_year && <small>({movie.release_year})</small>}
+              </h2>
+              <div className="feature__actions">
+                <button type="button" className="btn btn--ghost" onClick={() => onShowDetails(movie)}>
+                  About this movie
+                </button>
+                <MemoirButton movie={movie} withText />
+              </div>
+              <div
+                className="segmented"
+                role="radiogroup"
+                aria-label="What kind of suggestions?"
+                onKeyDown={arrowKeyHandler(STRATEGIES.map((s) => s.id), strategy, onStrategy)}
               >
-                {s.label}
-              </button>
-            ))}
-          </div>
-          <p className="hint">{current.help}</p>
+                {STRATEGIES.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="radio"
+                    data-id={s.id}
+                    aria-checked={s.id === strategy}
+                    tabIndex={s.id === strategy ? 0 : -1}
+                    className={s.id === strategy ? 'is-active' : ''}
+                    onClick={() => onStrategy(s.id)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <p className="hint">{current.help}</p>
+            </div>
+          </section>
 
           <ResultsSection
             key={`${strategy}-${movie.tmdb_id}`}
+            eyebrow="Because you picked it"
             title={`If you liked ${movie.title}, try these`}
+            vivid
             load={(page, signal) => api.similar(strategy, movie.tmdb_id, page, { signal })}
             notice={(data) =>
               data?.fallback === 'content' && (
@@ -70,6 +100,7 @@ export function SimilarView({ movie, strategy, onSelectMovie, onStrategy, onShow
       ) : (
         // Something to click straight away instead of an empty page.
         <ResultsSection
+          eyebrow="The classics"
           title="Not sure where to start? Pick one of these favourites"
           load={(page, signal) => api.popular(undefined, page, { signal })}
           onShowDetails={onShowDetails}

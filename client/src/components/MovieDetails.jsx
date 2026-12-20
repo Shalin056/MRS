@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { api } from '../api/client.js';
 import { useAsync } from '../hooks/useAsync.js';
-import { Poster } from './MovieCard.jsx';
+import { MemoirButton, Poster } from './MovieCard.jsx';
 import { ErrorMessage, Loading } from './Status.jsx';
 
 const list = (items) => (items?.length ? items.join(', ') : null);
@@ -57,7 +57,8 @@ export function MovieDetails({ movieId, onClose, onFindSimilar }) {
           style={movie.backdrop_url ? { '--backdrop': `url(${movie.backdrop_url})` } : undefined}
         >
           <Poster movie={movie} className="details__poster" />
-          <div>
+          <div className="details__text">
+            <p className="eyebrow">Feature presentation</p>
             <h2>
               {movie.title} {movie.release_year && <small>({movie.release_year})</small>}
             </h2>
@@ -82,11 +83,14 @@ export function MovieDetails({ movieId, onClose, onFindSimilar }) {
               <Row label="Made by">{list(movie.production_companies)}</Row>
             </dl>
 
-            {onFindSimilar && (
-              <button type="button" className="btn" onClick={() => onFindSimilar(movie)}>
-                Find movies like this
-              </button>
-            )}
+            <div className="details__actions">
+              {onFindSimilar && (
+                <button type="button" className="btn" onClick={() => onFindSimilar(movie)}>
+                  Find movies like this
+                </button>
+              )}
+              <MemoirButton movie={movie} withText />
+            </div>
           </div>
         </article>
       )}

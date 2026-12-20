@@ -67,10 +67,10 @@ describe('App', () => {
   it('builds picks from a list of favourite movies', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: 'Picks for you' }));
+    await user.click(screen.getByRole('tab', { name: 'My memoir' }));
     await user.click(screen.getByRole('button', { name: 'See an example' }));
 
-    const list = screen.getByRole('list', { name: 'Movies you love' });
+    const list = screen.getByRole('list', { name: 'Your memoir' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(3);
     expect(await screen.findByText('Toy Story 2')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('ids=862%2C12%2C9806'), expect.anything());

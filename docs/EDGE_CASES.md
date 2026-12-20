@@ -14,7 +14,7 @@ Where the tests live:
 | Data pipeline | `ml-service/tests/test_pipeline.py` | 18 |
 | Recommendation service | `ml-service/tests/test_edge_cases.py`, `test_api.py`, `test_catalog.py`, `test_evaluation.py` | 98 |
 | API gateway | `api-gateway/tests/edge.test.js`, `app.test.js` | 71 |
-| Website | `client/src/test/edge.test.jsx`, `App.test.jsx` | 26 |
+| Website | `client/src/test/edge.test.jsx`, `App.test.jsx`, `noir.test.jsx` | 32 |
 
 Run them all with `npm test` from the repo root.
 
@@ -97,7 +97,7 @@ Run them all with `npm test` from the repo root.
 | R11 | Sequels with near-identical descriptions | Can't take over the whole list (at most 4 of the top 10 Batman films for The Dark Knight) | ✅ |
 | R12 | One film showing up in almost every list (a "hub") | No film may appear in more than 3% of 600 random top-10 lists | ✅ |
 
-### Favourites ("Picks for you")
+### Favourites ("My memoir")
 
 | Id | Situation | What happens | |
 |---|---|---|---|
@@ -185,7 +185,7 @@ Run them all with `npm test` from the repo root.
 | C12 | Pressing "Find movies" with nothing typed | Nothing happens; no error | ✅ |
 | C13 | Typing fast (an old, slow answer arrives after a newer one) | Old requests are cancelled; only the newest answer is shown | ✅ |
 | C13b | The moment between typing and the search starting | Shows "Searching..." (no flash of "couldn't find") | ✅ |
-| C14 | A movie with no poster, rating or year | 🎬 placeholder, no ★ line, no empty "()" | ✅ |
+| C14 | A movie with no poster, rating or year | A dark placeholder with the title in italics, no ★, no empty "()" | ✅ |
 | C15 | An empty list | "No movies found." | ✅ |
 | C16 | First / last page | "Previous" / "Show more" disabled | ✅ |
 | C17 | Movie details fail to load | Message inside the pop-up; it can still be closed | ✅ |
@@ -193,6 +193,19 @@ Run them all with `npm test` from the repo root.
 | C19 | A brand-new film in "Fans also liked" | "Not enough people have rated this movie yet" + a "Show similar story & cast instead" button | ✅ 🔎 |
 | C20 | Very narrow screens (down to 263 px) | Nothing sticks out sideways; the paging row wraps | 🔎 |
 | C21 | Words like "collaborative", "hybrid", "algorithm" | Never shown anywhere on the page | ✅ |
+
+### The black-and-white look
+
+| Id | Situation | What happens | |
+|---|---|---|---|
+| N1 | The picked film is itself black and white (*Schindler's List*) | No colour is found, so the site stays grey instead of inventing one | ✅ 🔎 |
+| N2 | A poster with several colours | The most prominent one wins, at a lightness readable on black; a dark poster (*The Dark Knight*) still gives its colour | ✅ 🔎 |
+| N3 | A poster that fails to load, or no poster | No colour; nothing breaks | ✅ |
+| N4 | An empty memoir | Every poster is black and white | ✅ |
+| N5 | Pressing ♡ on a movie | It joins the memoir, turns to colour, and the whole site gains a fifth of its colour | ✅ |
+| N6 | Five or more movies in the memoir | Full colour; the meter said how many were left before that | ✅ |
+| N7 | A visitor who turned off animations | Colours change without fades or moving grain | 🔎 |
+| N8 | Lists saved before the rename | Still found (the saved name `mrs:favourites` was kept) | ✅ |
 
 ## 5. Recommendation quality (the accuracy guard)
 

@@ -10,16 +10,22 @@ export function PopularView({ onShowDetails, onSelectMovie }) {
 
   return (
     <>
-      <p className="lead">The best-loved movies of all time, rated by thousands of movie fans.</p>
-      <label className="select">
-        <span>Genre</span>
-        <select value={genre} onChange={(e) => setGenre(e.target.value)}>
-          <option value="">Any genre</option>
-          {genres.data?.map((g) => (
-            <option key={g} value={g}>{g}</option>
-          ))}
-        </select>
-      </label>
+      <section className="hero hero--compact">
+        <p className="eyebrow">The hall of fame</p>
+        <h1 className="hero__title hero__title--small">
+          Top <em>rated</em>.
+        </h1>
+        <p className="lead">The best-loved movies of all time, rated by thousands of movie fans.</p>
+        <label className="select">
+          <span>Genre</span>
+          <select value={genre} onChange={(e) => setGenre(e.target.value)}>
+            <option value="">Any genre</option>
+            {genres.data?.map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+        </label>
+      </section>
       <ResultsSection
         key={genre}
         title={genre ? `Top rated ${genre} movies` : 'Top rated movies'}
