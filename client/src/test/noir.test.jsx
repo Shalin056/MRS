@@ -1,5 +1,5 @@
 // The noir theme: posters' main colours and the memoir's colour level.
-// Ids (N1, N2, ...) refer to docs/EDGE_CASES.md.
+// Ids (N1, N2, ...) refer to the edge-case appendix in README.md.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -3,7 +3,7 @@
 .env.*
 !.env.example
 
-# --- Raw datasets (large; see data/README.md for how to download) -------
+# --- Raw datasets (large; see README.md, section 7, for how to download) -------
 data/raw/
 
 # --- Python --------------------------------------------------------------

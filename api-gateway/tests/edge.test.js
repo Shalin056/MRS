@@ -1,5 +1,5 @@
 // Edge cases of the API gateway. Ids in test names (G1, G2, ...) refer to
-// docs/EDGE_CASES.md.
+// the edge-case appendix in README.md.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import pino from 'pino';

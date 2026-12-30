@@ -1,5 +1,5 @@
 // Edge cases of the website. Ids in test names (C1, C2, ...) refer to
-// docs/EDGE_CASES.md.
+// the edge-case appendix in README.md.
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

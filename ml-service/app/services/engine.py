@@ -114,7 +114,7 @@ class RecommendationEngine:
         if missing:
             raise RuntimeError(
                 f"Model files missing in {folder}: {', '.join(missing)}. "
-                "Rebuild them with `python -m pipeline.build_all` (see data/README.md)."
+                "Rebuild them with `python -m pipeline.build_all` (see README.md, section 7)."
             )
         log.info("Loading artifacts from %s", folder)
         popularity = pd.read_parquet(folder / paths.POPULARITY_FILE)

@@ -1,5 +1,5 @@
 """Edge cases of the recommendation service, one test per case in
-docs/EDGE_CASES.md (the ids in comments, e.g. S3, refer to that list)."""
+the README.md appendix (the ids in comments, e.g. S3, refer to that list)."""
 
 import numpy as np
 import pytest
